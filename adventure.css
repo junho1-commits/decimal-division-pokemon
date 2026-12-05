@@ -245,21 +245,25 @@
 @media(prefers-reduced-motion:reduce) { .raid-hit-flash.active { animation:none; } }
 
 .student-memo-button { border:2px solid #38bdf8; border-radius:12px; padding:8px 13px; background:#113044; color:#e0f2fe; font:inherit; font-weight:900; cursor:pointer; }
+.student-guide-button { border:2px solid #fbbf24; border-radius:12px; padding:8px 12px; background:#3b2416; color:#fef3c7; font:inherit; font-weight:900; cursor:pointer; }
+.student-guide-button:hover { background:#59361f; }
 .student-app-header { flex-wrap:wrap; }
-@media(max-width:679px) { .student-app-header>div:first-child { flex:1; } #studentConnStatus { text-align:right; } .student-memo-button,.student-dex-open { flex:1; min-width:0; font-size:13px; } }
+@media(max-width:679px) { .student-app-header>div:first-child { flex:1; } #studentConnStatus { text-align:right; } .student-guide-button,.student-memo-button,.student-dex-open { flex:1; min-width:0; font-size:12px; padding:7px 8px; } }
 .student-memo-overlay[hidden] { display:none; }
 .student-memo-overlay { position:fixed; inset:0; z-index:1100; display:grid; place-items:center; padding:12px; background:#020617e8; }
-.student-memo-dialog { width:min(980px,100%); height:min(740px,calc(100dvh - 24px)); min-height:340px; display:flex; flex-direction:column; gap:10px; padding:14px; border:2px solid #38bdf8; border-radius:18px; background:#101e34; box-shadow:0 20px 60px #000b; }
-.student-memo-heading { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; }
-.student-memo-heading h2 { margin:0; color:#facc15; font-size:22px; }
-.student-memo-problem { color:#e2e8f0; font-size:15px; line-height:1.45; max-height:86px; overflow:auto; }
+.student-memo-dialog { width:min(980px,100%); height:min(780px,calc(100dvh - 24px)); min-height:340px; display:flex; flex-direction:column; gap:10px; padding:14px; border:2px solid #38bdf8; border-radius:18px; background:#101e34; box-shadow:0 20px 60px #000b; }
+.student-memo-heading { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; cursor:grab; touch-action:none; user-select:none; padding:6px 10px; border-radius:10px; background:rgba(56,189,248,0.14); border:1px dashed rgba(56,189,248,0.45); }
+.student-memo-dialog.dragging .student-memo-heading { cursor:grabbing; background:rgba(56,189,248,0.24); }
+.student-memo-heading h2 { margin:0; color:#facc15; font-size:21px; }
+.memo-drag-hint { font-size:12px; font-weight:800; color:#7dd3fc; background:#0f172a; border:1px solid #38bdf8; border-radius:999px; padding:2px 9px; }
+.student-memo-problem { color:#e2e8f0; font-size:14px; line-height:1.45; max-height:86px; overflow:auto; }
 .student-memo-tools { display:flex; flex-wrap:wrap; gap:7px; }
 .student-memo-tools button { min-height:38px; border:1px solid #64748b; border-radius:9px; padding:6px 12px; background:#1e293b; color:#fff; font:inherit; font-weight:800; cursor:pointer; }
 .student-memo-tools button[aria-pressed="true"] { background:#245479; border-color:#38bdf8; }
 .student-memo-tools .memo-close { margin-left:auto; background:#1d4ed8; border-color:#60a5fa; }
 .student-memo-paper { flex:1; min-height:0; border:1px solid #475569; border-radius:10px; overflow:hidden; background-color:#0b1324; background-image:linear-gradient(#ffffff16 1px,transparent 1px),linear-gradient(90deg,#ffffff16 1px,transparent 1px); background-size:28px 28px; }
 #studentMemoCanvas { width:100%; height:100%; display:block; touch-action:none; cursor:crosshair; }
-@media(max-width:679px) { .student-memo-dialog { padding:10px; } .student-memo-heading h2 { font-size:19px; } .student-memo-tools button { padding:5px 8px; } }
+@media(max-width:679px) { .student-memo-dialog { padding:10px; } .student-memo-heading h2 { font-size:17px; } .student-memo-tools button { padding:5px 8px; font-size:12px; } }
 
 .encounter-choices { display:flex; gap:6px; flex-wrap:wrap; max-height:130px; overflow-y:auto; margin:8px 0; }
 .encounter-choices button { font-size:12px; padding:6px 9px; }
@@ -312,9 +316,10 @@
 
 /* Put the working paper over the character side while the question remains usable. */
 .student-memo-overlay { pointer-events:none; background:transparent; padding:0; display:block; }
-.student-memo-dialog { pointer-events:auto; position:absolute; left:max(12px,calc((100vw - 1280px)/2 + 24px)); top:72px; width:min(43vw,580px); height:calc(100dvh - 84px); min-height:0; box-sizing:border-box; }
-.student-memo-problem { white-space:pre-line; max-height:180px; overflow:auto; }
-@media (max-width:679px) { .student-memo-dialog { left:8px; top:auto; bottom:8px; width:calc(100vw - 16px); height:min(48dvh,420px); } }
+.student-memo-dialog { pointer-events:auto; position:absolute; left:max(12px,calc((100vw - 1280px)/2 + 12px)); top:16px; width:min(64vw,860px); height:calc(100dvh - 32px); max-width:calc(100vw - 16px); max-height:calc(100dvh - 16px); min-height:0; box-sizing:border-box; }
+.student-memo-dialog.expanded { width:min(92vw,1180px); height:calc(100dvh - 20px); }
+.student-memo-problem { white-space:pre-line; max-height:112px; margin:0; overflow:auto; }
+@media (max-width:679px) { .student-memo-dialog { left:6px; top:auto; bottom:6px; width:calc(100vw - 12px); height:min(68dvh,560px); } .student-memo-dialog.expanded { width:calc(100vw - 12px); height:calc(100dvh - 16px); } }
 
 .pvp-arena-heading { position:sticky; top:0; z-index:3; display:flex; align-items:center; justify-content:space-between; gap:10px; padding:8px 0; background:#1e293b; }
 .pvp-arena-heading h2 { margin:0; }
@@ -416,3 +421,26 @@
 .learning-records-panel[hidden]{display:none}.learning-records-panel{position:fixed;inset:0;z-index:100000;background:rgba(0,0,0,.8);overflow:auto;padding:24px;box-sizing:border-box;color:#edf5fb}
 .learning-records-dialog{max-width:1150px;margin:auto;background:#101f32;padding:24px;border:1px solid #385368;border-radius:16px}.learning-records-heading{display:flex;justify-content:space-between;gap:16px;align-items:center}.learning-records-heading h2{margin:0}.learning-records-dialog>p{font-size:14px;line-height:1.7;color:#b6cbdb}.learning-records-dialog h3{font-size:18px;margin-top:28px}.learning-records-controls{display:flex;gap:14px;flex-wrap:wrap;align-items:end}.learning-records-controls label{display:flex;flex-direction:column;gap:8px;font-size:13px}.learning-records-dialog button,.learning-records-dialog select,.learning-review-button{min-height:44px;padding:10px 14px;border:1px solid #43617b;border-radius:9px;background:#20364c;color:white;font:inherit;font-size:14px;cursor:pointer}.learning-records-controls select{max-width:100%}.learning-table-wrap{overflow-x:auto}.learning-table-wrap table{width:100%;border-collapse:collapse;font-size:13px}.learning-table-wrap th,.learning-table-wrap td{padding:12px;text-align:left;border-bottom:1px solid #30465c;vertical-align:top;min-width:65px;word-break:break-word}.learning-table-wrap th{background:#1b2f44;white-space:nowrap}.learning-review-status{font-size:13px;color:#b6cbdb;margin:0}.learning-records-dialog #learningRecordStorageStatus{color:#fbbf24}
 @media(max-width:640px){.learning-records-panel{padding:10px}.learning-records-dialog{padding:16px}.learning-records-controls{display:grid;grid-template-columns:1fr}.learning-records-controls label{min-width:0}.learning-home-header nav{flex-wrap:wrap}.learning-records-heading h2{font-size:22px}}
+
+/* Initial classroom notice letter ("안내장") and 1-hour wrong-review penalty indicators */
+.student-join-notice { display:flex; flex-direction:column; gap:4px; padding:12px 14px; border-radius:12px; border:1px solid #f59e0b; background:rgba(245,158,11,0.14); color:#fef3c7; font-size:13px; line-height:1.55; }
+.student-join-notice strong { color:#fde047; font-size:14px; }
+.student-guide-overlay[hidden] { display:none; }
+.student-guide-overlay { position:fixed; inset:0; z-index:1200; display:grid; place-items:center; padding:16px; background:rgba(2,6,23,0.82); backdrop-filter:blur(4px); }
+.student-guide-letter { width:min(100%,640px); max-height:calc(100dvh - 32px); overflow:auto; display:flex; flex-direction:column; gap:14px; padding:22px; border:2px solid #facc15; border-radius:20px; background:linear-gradient(160deg,#162742,#0f172a); color:#f1f5f9; box-shadow:0 24px 60px rgba(0,0,0,0.7); box-sizing:border-box; }
+.student-guide-header { display:flex; justify-content:space-between; align-items:flex-start; gap:12px; }
+.student-guide-badge { display:inline-block; padding:3px 10px; border-radius:999px; background:#422006; border:1px solid #facc15; color:#fde047; font-size:12px; font-weight:800; margin-bottom:6px; }
+.student-guide-header h2 { margin:0; font-size:23px; color:#facc15; }
+.student-guide-body { display:flex; flex-direction:column; gap:10px; }
+.student-guide-rule { padding:12px 14px; border-radius:14px; border:1px solid #334155; background:rgba(15,23,42,0.72); line-height:1.6; font-size:14px; }
+.student-guide-rule strong { display:block; color:#7dd3fc; font-size:15px; margin-bottom:4px; }
+.student-guide-rule p { margin:0; color:#e2e8f0; }
+.student-guide-rule.urgent { border:2px solid #f87171; background:rgba(127,29,29,0.34); }
+.student-guide-rule.urgent strong { color:#fecaca; }
+.student-guide-footer { display:flex; justify-content:flex-end; }
+.student-guide-confirm { width:100%; }
+.learning-review-button.urgent-review { border-color:#f87171; background:linear-gradient(135deg,#7f1d1d,#991b1b); color:#fef2f2; font-weight:900; box-shadow:0 0 0 2px rgba(248,113,113,0.3); }
+.review-penalty-banner[hidden] { display:none; }
+.review-penalty-banner { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:10px 12px; border-radius:12px; border:2px solid #f87171; background:rgba(127,29,29,0.55); color:#fee2e2; font-size:13px; font-weight:800; line-height:1.5; }
+.review-penalty-banner button { flex-shrink:0; min-height:36px; padding:6px 12px; border-radius:8px; border:1px solid #fca5a5; background:#450a0a; color:#fecaca; font:inherit; font-size:12px; font-weight:800; cursor:pointer; }
+@media(max-width:640px) { .student-guide-letter { padding:16px; } .student-guide-header h2 { font-size:20px; } .student-guide-rule { font-size:13px; padding:10px 12px; } }

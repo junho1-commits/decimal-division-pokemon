@@ -1121,20 +1121,20 @@
     #modalScratchpad {
       position: fixed;
       inset: 0;
-      background: rgba(10, 15, 29, 0.88);
-      backdrop-filter: blur(8px);
+      background: rgba(10, 15, 29, 0.45);
       z-index: 120;
       display: none;
       align-items: center;
       justify-content: center;
+      pointer-events: none;
       animation: fadeIn 0.2s ease;
     }
 
     .scratchpad-window {
-      width: 1260px;
-      height: 780px;
-      max-width: 95vw;
-      max-height: 92vh;
+      width: min(1440px, 96vw);
+      height: min(860px, 94vh);
+      max-width: 98vw;
+      max-height: 96vh;
       background: #141f36;
       border: 3px solid rgba(56, 189, 248, 0.45);
       border-radius: 24px;
@@ -1143,6 +1143,7 @@
       flex-direction: column;
       overflow: hidden;
       position: relative;
+      pointer-events: auto;
     }
 
     .scratchpad-header {
@@ -1155,6 +1156,24 @@
       justify-content: space-between;
       white-space: nowrap;
       flex-shrink: 0;
+      cursor: grab;
+      touch-action: none;
+      user-select: none;
+    }
+
+    .scratchpad-window.dragging .scratchpad-header {
+      cursor: grabbing;
+    }
+
+    .scratchpad-drag-hint {
+      font-size: 13px;
+      color: #7dd3fc;
+      font-family: var(--font-sans);
+      font-weight: 700;
+      background: rgba(56, 189, 248, 0.14);
+      border: 1px dashed rgba(56, 189, 248, 0.45);
+      padding: 3px 9px;
+      border-radius: 999px;
     }
 
     .scratchpad-title {
@@ -1875,7 +1894,8 @@
   <!-- MQTT WebSocket 및 QR 라이브러리: 외부 서버 접속이 필요합니다. -->
   <script src="vendor/paho-mqtt-1.1.0.min.js"></script>
   <script src="vendor/qrcode-1.0.0.min.js"></script>
-  <link rel="stylesheet" href="adventure.css?v=20261002-course-catalog">
+  <script src="assets/voice/manifest.js?v=20261205-voice"></script>
+  <link rel="stylesheet" href="adventure.css?v=20261205-updates">
 </head>
 <body>
 
@@ -2304,11 +2324,12 @@
 
   <!-- [NEW] 펜으로 계산할 수 있는 모눈종이 메모장 모달 -->
   <div class="modal-overlay" id="modalScratchpad">
-    <div class="scratchpad-window">
+    <div class="scratchpad-window" id="scratchpadWindow">
       <!-- 상단 헤더 & 도구 툴바 -->
-      <div class="scratchpad-header">
+      <div class="scratchpad-header" id="scratchpadDragHandle">
         <div class="scratchpad-title">
-          <span>📝 소수 나눗셈 계산 연습장</span>
+          <span>📝 계산 연습장</span>
+          <span class="scratchpad-drag-hint">✋ 끌어 이동</span>
           <span class="scratchpad-formula-tag" id="scratchpadFormulaTag">📌 문제: 4.8 ÷ 0.6 = ?</span>
         </div>
 
@@ -2354,9 +2375,9 @@
 
       <!-- 모눈종이 캔버스 본체 -->
       <div class="scratchpad-body" id="scratchpadBody">
-        <canvas id="scratchpadCanvas" width="1260" height="716"></canvas>
+        <canvas id="scratchpadCanvas" width="1440" height="796"></canvas>
         <div class="scratchpad-watermark">
-          💡 모눈에 맞추어 세로셈과 소수점 위치를 반듯하게 적어보세요!
+          💡 상단 바를 끌어 원하는 위치로 옮기고, 모눈에 맞추어 반듯하게 계산해 보세요!
         </div>
       </div>
     </div>
@@ -2439,19 +2460,21 @@
       <div id="studentConnStatus" style="font-size: 13px; font-weight: 800; color: #4ade80;">
         ● 연결 대기 중
       </div>
+      <button type="button" class="student-guide-button" onclick="openStudentGuide()">📜 안내장</button>
       <button type="button" class="student-memo-button" onclick="openStudentMemo()">📝 학습 메모장</button>
       <button type="button" class="student-dex-open" onclick="openStudentDex()">📖 내 도감 <span id="studentDexHeaderCount">0/52</span></button>
     </div>
 
     <div id="studentMemoOverlay" class="student-memo-overlay" role="dialog" aria-modal="false" aria-labelledby="studentMemoTitle" hidden>
-      <div class="student-memo-dialog">
-        <div class="student-memo-heading"><h2 id="studentMemoTitle">📝 나의 학습 메모장</h2></div>
+      <div class="student-memo-dialog" id="studentMemoDialog">
+        <div class="student-memo-heading" id="studentMemoDragHandle"><h2 id="studentMemoTitle">📝 나의 계산 메모장</h2><span class="memo-drag-hint">✋ 끌어 이동</span></div>
         <p id="studentMemoProblem" class="student-memo-problem"></p>
         <div class="student-memo-tools">
           <button type="button" id="studentMemoPen" onclick="setStudentMemoTool('pen')" aria-pressed="true">✏️ 펜</button>
           <button type="button" id="studentMemoEraser" onclick="setStudentMemoTool('eraser')" aria-pressed="false">🧽 지우개</button>
           <button type="button" onclick="undoStudentMemo()">↩️ 한 획 취소</button>
           <button type="button" onclick="clearStudentMemo()">🗑️ 모두 지우기</button>
+          <button type="button" id="studentMemoSizeBtn" onclick="toggleStudentMemoSize()" aria-pressed="false">⛶ 더 크게</button>
           <button type="button" class="memo-close" onclick="closeStudentMemo()">✓ 닫기</button>
         </div>
         <div class="student-memo-paper"><canvas id="studentMemoCanvas" aria-label="손가락이나 펜으로 계산하는 공간"></canvas></div>
@@ -2470,6 +2493,35 @@
         </div>
         <div id="studentDexGrid" class="student-dex-grid"></div>
         <div id="studentDexDetail" class="student-dex-detail" aria-live="polite">포켓몬을 눌러 자세히 살펴보세요.</div>
+      </div>
+    </div>
+
+    <div id="studentGuideModal" class="student-guide-overlay" role="dialog" aria-modal="true" aria-labelledby="studentGuideTitle" hidden>
+      <div class="student-guide-letter">
+        <div class="student-guide-header">
+          <div>
+            <span class="student-guide-badge">📮 모험 시작 안내장</span>
+            <h2 id="studentGuideTitle">포켓몬 학습 모험 안내장</h2>
+          </div>
+          <button type="button" class="adventure-button" onclick="closeStudentGuide()" aria-label="안내장 닫기">닫기 ✕</button>
+        </div>
+        <div class="student-guide-body">
+          <div class="student-guide-rule urgent">
+            <strong>⏰ 1. 혼자 모험에서 틀리면 1시간 안에 [오답 복습]을 꼭 하세요!</strong>
+            <p>혼자 모험에서 문제를 틀리면 오답 노트에 담깁니다. <b>1시간 안에 [오답 복습]에서 다시 풀지 않으면</b> 내가 잡은 포켓몬 1마리가 사라져요! (오답 복습으로 다시 맞히면 포켓몬도 지키고 XP·보상도 똑같이 받아요.)</p>
+          </div>
+          <div class="student-guide-rule">
+            <strong>⚔️ 2. 보스 레이드는 내 속도로 차근차근 풀어요</strong>
+            <p>다른 친구가 먼저 맞혀서 보스 HP가 깎여도 내 문제는 바뀌거나 사라지지 않아요. 끝까지 읽고 내 힘으로 공격해 보세요.</p>
+          </div>
+          <div class="student-guide-rule">
+            <strong>📝 3. 계산 메모장을 크게 넓히고, 끌어서 옮길 수 있어요</strong>
+            <p>위쪽 제목 바(✋ 끌어 이동)를 손가락이나 마우스로 잡고 움직이면 문제와 겹치지 않게 원하는 곳으로 옮길 수 있어요.</p>
+          </div>
+        </div>
+        <div class="student-guide-footer">
+          <button type="button" class="btn-student-primary student-guide-confirm" onclick="closeStudentGuide()">알겠어요! 모험 출발 🚀</button>
+        </div>
       </div>
     </div>
 
@@ -2494,6 +2546,10 @@
       <p id="studentJoinError" role="status" aria-live="polite" class="adventure-note"></p>
       <div id="savedStudentProfiles" class="saved-profiles"></div>
       <p class="adventure-note">같은 기기·브라우저에서 같은 닉네임으로 들어오면 모험을 이어갑니다. 기록은 이 기기에 저장됩니다.</p>
+      <div class="student-join-notice">
+        <strong>📮 꼭 알아두기</strong>
+        <span>혼자 모험에서 문제를 틀린 뒤 <b>1시간 안에 [오답 복습]</b>을 완료하지 않으면 포켓몬이 사라져요!</span>
+      </div>
       <button class="btn-student-primary" onclick="joinClassroomBattle()">
         🚀 모험 시작하기!
       </button>
@@ -2594,6 +2650,10 @@
       </div>
 
       <!-- 몬스터볼 던지기 버튼 -->
+      <div id="studentReviewPenaltyBanner" class="review-penalty-banner" role="alert" hidden>
+        <span id="studentReviewPenaltyText"></span>
+        <button type="button" onclick="dismissWrongReviewPenaltyNotice()" aria-label="알림 닫기">확인</button>
+      </div>
       <button type="button" class="learning-review-button" id="studentReviewButton" onclick="toggleLearningReview()">오답 복습</button><p id="studentReviewStatus" class="learning-review-status" aria-live="polite"></p>
       <button class="btn-student-primary" id="studentSoloSubmit" onclick="sendStudentSoloAnswer()">
         선택한 생각 확인하기
@@ -2622,7 +2682,7 @@
       <div id="studentRaidHitFlash" class="student-raid-hit-flash" aria-hidden="true"></div>
       <!-- 비상 레이드 소환 배너 -->
       <div class="student-raid-alert-banner">
-        🚨 [긴급 보스전 소환] 선생님이 전설의 보스를 소환했습니다!<br>내가 잡은 포켓몬과 함께 출전!
+        🚨 [긴급 보스전 소환] 각자 자기 속도로 문제를 풀어 보스를 함께 물리치세요!<br>다른 친구가 맞혀도 내 문제는 바뀌지 않아요.
       </div>
 
       <div style="display: flex; justify-content: space-between; align-items: center;">
@@ -3830,46 +3890,110 @@
     const sound = new SoundEngine();
 
     /* =========================================================
-       D. 미리 제작한 타입캐스트 음성 재생
+       D. 미리 제작한 타입캐스트 음성 재생 (기계음 TTS 미사용)
        ========================================================= */
     class VoiceEngine {
       constructor() {
         this.enabled = true;
-        this.synth = window.speechSynthesis;
         this.audio = null;
         this.audioNodes = null;
         this.player = null;
+        this.unlockPlayer = null;
         this.mediaSource = null;
         this.lines = null;
+        this.voiceInfo = null;
         this.sequence = 0;
-        this.ready = typeof fetch === 'function' ? fetch('assets/voice/manifest.json')
-          .then(response => response.ok ? response.json() : null)
-          .then(manifest => {
-            if (!manifest?.lines) return;
-            this.lines = manifest.lines;
-            const credit = document.getElementById('typecastCredit');
-            if (credit) {
-              credit.textContent = '이 콘텐츠의 음성은 AI 가상 연기자 서비스 타입캐스트로 제작되었습니다. 사용 음성: ' + manifest.voice.name + '. ';
-              const link = document.createElement('a');
-              link.href = 'https://typecast.ai';
-              link.textContent = 'typecast.ai';
-              link.target = '_blank';
-              link.rel = 'noopener noreferrer';
-              credit.appendChild(link);
-              credit.hidden = false;
+        this.pendingText = null;
+        this.unlocked = false;
+        if (typeof window !== 'undefined' && window.TYPECAST_VOICE_MANIFEST?.lines) {
+          this.applyManifest(window.TYPECAST_VOICE_MANIFEST);
+          this.ready = Promise.resolve();
+        } else {
+          this.ready = (typeof fetch === 'function' && location?.protocol !== 'file:') ? fetch('assets/voice/manifest.json')
+            .then(response => response.ok ? response.json() : null)
+            .then(manifest => this.applyManifest(manifest))
+            .catch(() => {}) : Promise.resolve();
+        }
+        if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+          const resumePending = () => {
+            this.unlocked = true;
+            sound.ctx?.resume?.().catch(() => {});
+            if (this.pendingText && !this.audio && this.enabled) {
+              const nextText = this.pendingText;
+              this.pendingText = null;
+              this.speak(nextText);
             }
-          }).catch(() => {}) : Promise.resolve();
+          };
+          window.addEventListener('pointerdown', resumePending, { passive: true });
+          window.addEventListener('keydown', resumePending, { passive: true });
+        }
+      }
+
+      applyManifest(manifest) {
+        if (!manifest?.lines) return;
+        this.lines = manifest.lines;
+        this.voiceInfo = manifest.voice || null;
+        const credit = typeof document !== 'undefined' ? document.getElementById('typecastCredit') : null;
+        if (credit && !credit.dataset?.initialized) {
+          credit.textContent = '이 콘텐츠의 음성은 AI 가상 연기자 서비스 타입캐스트로 제작되었습니다. 사용 음성: ' + (manifest.voice?.name || 'Lala') + '. ';
+          const link = document.createElement('a');
+          link.href = 'https://typecast.ai';
+          link.textContent = 'typecast.ai';
+          link.target = '_blank';
+          link.rel = 'noopener noreferrer';
+          credit.appendChild(link);
+          credit.hidden = false;
+          if (credit.dataset) credit.dataset.initialized = '1';
+        }
+      }
+
+      resolveFile(text) {
+        if (!text || !this.lines) return null;
+        if (this.lines[text]) return this.lines[text];
+        let match = text.match(/^야생의 (.+?)(이|가) 나타났다!$/);
+        if (match) {
+          const alt = '야생의 ' + match[1] + (match[2] === '이' ? '가' : '이') + ' 나타났다!';
+          if (this.lines[alt]) return this.lines[alt];
+        }
+        match = text.match(/^신난다! (.+?)(을|를) 잡았다!$/);
+        if (match) {
+          const alt = '신난다! ' + match[1] + (match[2] === '을' ? '를' : '을') + ' 잡았다!';
+          if (this.lines[alt]) return this.lines[alt];
+        }
+        match = text.match(/^축하합니다! (.+?)(이|가) (.+?)(으로|로) 진화했습니다!$/);
+        if (match) {
+          for (const p1 of [match[2], match[2] === '이' ? '가' : '이']) {
+            for (const p2 of [match[4], match[4] === '로' ? '으로' : '로']) {
+              const alt = '축하합니다! ' + match[1] + p1 + ' ' + match[3] + p2 + ' 진화했습니다!';
+              if (this.lines[alt]) return this.lines[alt];
+            }
+          }
+        }
+        return null;
       }
 
       async unlock() {
         try {
           sound.init();
-          if(this.audio)return;
-          const sequence=this.sequence;
-          const player=this.player || (this.player=new Audio());
-          player.src='assets/voice/611ca1a2181d0d66.wav';player.muted=true;
+          sound.ctx?.resume?.().catch(() => {});
+          if (this.unlocked || this.audio) {
+            this.unlocked = true;
+            return;
+          }
+          const file = this.resolveFile('가라, 몬스터볼!') || '611ca1a2181d0d66.wav';
+          const player = this.unlockPlayer || (this.unlockPlayer = new Audio());
+          player.src = 'assets/voice/' + file;
+          player.muted = true;
           await player.play();
-          if(sequence===this.sequence){player.pause();player.currentTime=0;player.muted=false;}
+          player.pause();
+          player.currentTime = 0;
+          player.muted = false;
+          this.unlocked = true;
+          if (this.pendingText && !this.audio && this.enabled) {
+            const nextText = this.pendingText;
+            this.pendingText = null;
+            this.speak(nextText);
+          }
         } catch(error) { console.warn('Audio activation will retry on the next listen action.'); }
       }
 
@@ -3886,10 +4010,12 @@
 
       boostAudio(audio) {
         try {
+          if (typeof location !== 'undefined' && location.protocol === 'file:') return;
           sound.init();
           const context = sound.ctx;
           if (!context?.createMediaElementSource) return;
-          const source = this.mediaSource || (this.mediaSource=context.createMediaElementSource(audio));
+          if (context.state === 'suspended') context.resume?.().catch(() => {});
+          const source = this.mediaSource || (this.mediaSource = context.createMediaElementSource(audio));
           const gain = context.createGain();
           const limiter = context.createDynamicsCompressor();
           gain.gain.value = 8;
@@ -3908,37 +4034,35 @@
       }
 
       async speak(text) {
-        if (!this.enabled) return;
+        if (!this.enabled || !text) return;
         const sequence = ++this.sequence;
+        this.pendingText = null;
         try {
-          this.synth?.cancel();
           this.stopAudio();
           await this.ready;
           if (sequence !== this.sequence || !this.enabled) return;
-          const file = this.lines?.[text];
-          if (file) {
-            const audio = this.player || (this.player=new Audio());
-            audio.src='assets/voice/' + file;audio.muted=false;audio.volume=1;
-            this.audio = audio;
-            this.boostAudio(audio);
-            audio.addEventListener('ended', () => {
-              if (this.audio === audio) this.stopAudio();
-            }, { once: true });
-            try {
-              await audio.play();
-              return;
-            } catch (e) {
-              this.stopAudio();
-              console.warn('Recorded voice playback error:', e);
-            }
+          const file = this.resolveFile(text);
+          if (!file) {
+            console.warn('No Typecast recording for line:', text);
+            return;
           }
-          if (sequence !== this.sequence || !this.enabled || !this.synth) return;
-          const utter = new SpeechSynthesisUtterance(text);
-          utter.lang = 'ko-KR';
-          utter.rate = 1.15;
-          utter.pitch = 1.05;
-          utter.volume = 1;
-          this.synth.speak(utter);
+          const audio = this.player || (this.player = new Audio());
+          audio.src = 'assets/voice/' + file;
+          audio.muted = false;
+          audio.volume = 1;
+          this.audio = audio;
+          this.boostAudio(audio);
+          audio.addEventListener('ended', () => {
+            if (this.audio === audio) this.stopAudio();
+          }, { once: true });
+          try {
+            await audio.play();
+            this.unlocked = true;
+          } catch (e) {
+            this.stopAudio();
+            if (e?.name === 'NotAllowedError') this.pendingText = text;
+            else if (e?.name !== 'AbortError') console.warn('Recorded voice playback error:', e);
+          }
         } catch (e) {
           console.warn("Voice playback error:", e);
         }
@@ -4160,7 +4284,7 @@
         remBox.style.display = "none";
       }
 
-      voice.speak(`야생의 ${poke.name}가 나타났다!`);
+      voice.speak(`야생의 ${poke.name}${poke.name === '꼬렛' ? '이' : '가'} 나타났다!`);
       broadcastProblemToAllStudents();
     }
 
@@ -4454,7 +4578,7 @@
       if (gameState.selectedBall === "great") earnedXP = 150;
       if (gameState.selectedBall === "ultra") earnedXP = 200;
 
-      voice.speak(`신난다! ${pokeName}을 잡았다!`);
+      voice.speak(`신난다! ${pokeName}${pokeName === '구구' ? '를' : '을'} 잡았다!`);
 
       if (gameState.isRaidMode) {
         earnedXP = 300;
@@ -4559,6 +4683,40 @@
     let scratchColor = '#facc15';
     let scratchSize = 6;
     let scratchUndoStack = [];
+    let scratchpadPos = null;
+    let scratchpadDrag = null;
+
+    function clampScratchpadPosition(left, top) {
+      const win = document.getElementById("scratchpadWindow");
+      const rect = win?.getBoundingClientRect?.() || { width: 960, height: 600 };
+      const width = rect.width || 960;
+      const minVisible = Math.min(240, Math.max(100, width * 0.4));
+      return {
+        left: Math.round(Math.max(minVisible - width, Math.min(window.innerWidth - minVisible, left))),
+        top: Math.round(Math.max(8, Math.min(Math.max(8, window.innerHeight - 72), top)))
+      };
+    }
+
+    function applyScratchpadPosition(left, top) {
+      const win = document.getElementById("scratchpadWindow");
+      if (!win) return;
+      const clamped = clampScratchpadPosition(left, top);
+      scratchpadPos = clamped;
+      win.style.position = "fixed";
+      win.style.margin = "0";
+      win.style.left = clamped.left + "px";
+      win.style.top = clamped.top + "px";
+    }
+
+    function resetScratchpadPosition() {
+      const win = document.getElementById("scratchpadWindow");
+      scratchpadPos = null;
+      if (!win) return;
+      win.style.position = "";
+      win.style.margin = "";
+      win.style.left = "";
+      win.style.top = "";
+    }
 
     function initScratchpad() {
       scratchCanvas = document.getElementById("scratchpadCanvas");
@@ -4571,6 +4729,45 @@
       scratchCanvas.addEventListener("pointermove", drawScratch);
       scratchCanvas.addEventListener("pointerup", stopScratchDraw);
       scratchCanvas.addEventListener("pointercancel", stopScratchDraw);
+
+      const handle = document.getElementById("scratchpadDragHandle");
+      const win = document.getElementById("scratchpadWindow");
+      if (handle && win) {
+        handle.addEventListener("pointerdown", (e) => {
+          if (e.target?.closest?.("button, .pad-color-dot")) return;
+          e.preventDefault();
+          const rect = win.getBoundingClientRect();
+          scratchpadDrag = {
+            pointerId: e.pointerId,
+            offsetX: e.clientX - rect.left,
+            offsetY: e.clientY - rect.top
+          };
+          win.classList.add("dragging");
+          handle.setPointerCapture?.(e.pointerId);
+        });
+        handle.addEventListener("pointermove", (e) => {
+          if (!scratchpadDrag || e.pointerId !== scratchpadDrag.pointerId) return;
+          e.preventDefault();
+          applyScratchpadPosition(e.clientX - scratchpadDrag.offsetX, e.clientY - scratchpadDrag.offsetY);
+        });
+        const finishDrag = (e) => {
+          if (!scratchpadDrag || (e.pointerId !== undefined && e.pointerId !== scratchpadDrag.pointerId)) return;
+          scratchpadDrag = null;
+          win.classList.remove("dragging");
+          try { handle.releasePointerCapture?.(e.pointerId); } catch (_) {}
+        };
+        handle.addEventListener("pointerup", finishDrag);
+        handle.addEventListener("pointercancel", finishDrag);
+        handle.addEventListener("dblclick", (e) => {
+          if (e.target?.closest?.("button, .pad-color-dot")) return;
+          resetScratchpadPosition();
+        });
+        window.addEventListener("resize", () => {
+          if (scratchpadPos && document.getElementById("modalScratchpad")?.style.display === "flex") {
+            applyScratchpadPosition(scratchpadPos.left, scratchpadPos.top);
+          }
+        });
+      }
     }
 
     function openScratchpad() {
@@ -4579,14 +4776,15 @@
       if (gameState.isRaidMode) {
         const boss = RAID_BOSSES[gameState.currentRaidBossIndex];
         const phase = boss.phases[gameState.currentRaidPhase];
-        formulaText = `${phase.formula} = ?`;
+        formulaText = phase.formula ? `${phase.formula} = ?` : (phase.question || "보스 레이드");
       } else {
         const stage = STAGES_DATA.find(s => s.stageId === gameState.currentStageIndex);
         const poke = stage.pokemons[gameState.currentPokeIndex];
-        formulaText = `${poke.formula} = ?`;
+        formulaText = poke.formula ? `${poke.formula} = ?` : (typeof teacherSoloQuiz !== "undefined" && teacherSoloQuiz?.stem ? teacherSoloQuiz.stem.slice(0, 40) : "자유 계산");
       }
       document.getElementById("scratchpadFormulaTag").textContent = `📌 문제: ${formulaText}`;
       document.getElementById("modalScratchpad").style.display = "flex";
+      if (scratchpadPos) applyScratchpadPosition(scratchpadPos.left, scratchpadPos.top);
     }
 
     function closeScratchpad() {
@@ -5263,17 +5461,15 @@
       if (!gameState.isRaidMode || raidFinished) return;
       if (amount > 0) playRaidHitEffect(amount);
       const boss = RAID_BOSSES[gameState.currentRaidBossIndex];
-      // 한 문제의 공격으로 다음 문제를 건너뛰지 않습니다.
-      const floor = Math.round(boss.maxHp * (1 - (gameState.currentRaidPhase + 1) / boss.phases.length));
-      raidHp = Math.max(floor, raidHp - amount);
+      raidHp = Math.max(0, raidHp - amount);
+      const hpRatio = boss.maxHp > 0 ? raidHp / boss.maxHp : 0;
+      gameState.currentRaidPhase = Math.min(boss.phases.length - 1, Math.floor((1 - hpRatio) * boss.phases.length));
       document.getElementById("raidHpText").textContent = raidHp + " / " + boss.maxHp;
-      document.getElementById("raidBossHpBar").style.width = (raidHp / boss.maxHp * 100) + "%";
+      document.getElementById("raidBossHpBar").style.width = (hpRatio * 100) + "%";
+      const stageNameEl = document.getElementById("battleStageName");
+      if (stageNameEl) stageNameEl.textContent = `전설의 레이드 배틀 · 개별 풀이 진행 중 (남은 체력 ${Math.ceil(hpRatio * 100)}%)`;
       broadcastRaidHp(raidHp, boss.maxHp);
       if (raidHp === 0) handleRaidVictory(boss);
-      else if (raidHp === floor) {
-        gameState.currentRaidPhase++;
-        loadCurrentRaidBattle();
-      }
     }
 
     function playRaidHitEffect(amount) {
@@ -5968,10 +6164,10 @@
   </script>
   <script src="process-quizzes.js"></script>
   <script src="guided-practice.js?v=20261002-division-cells"></script>
-  <script src="classroom-adventure.js?v=20261002-courses"></script>
-  <script src="questions/manifest.js?v=20261125-math5"></script><script src="questions/load.js?v=20261125-math5"></script>
+  <script src="classroom-adventure.js?v=20261205-updates"></script>
+  <script src="questions/manifest.js?v=20261205-math6"></script><script src="questions/load.js?v=20261205-math6"></script>
   <script src="course-library.js?v=20261002-courses"></script>
   <script src="classroom-courses.js?v=20261002-course-catalog"></script>
-  <script src="learning-records.js?v=20261002-records"></script>
+  <script src="learning-records.js?v=20261205-updates"></script>
 </body>
 </html>

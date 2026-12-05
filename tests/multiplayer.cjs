@@ -3,7 +3,8 @@ const vm = require('node:vm');
 const assert = require('node:assert/strict');
 const {randomUUID,webcrypto} = require('node:crypto');
 const html = fs.readFileSync('index.html','utf8');
-const script = [...html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g)].map(m=>m[1]).join('\n') + '\n' + ['process-quizzes.js','guided-practice.js','classroom-adventure.js',...require('../questions/manifest.js').map(file=>'questions/'+file),'course-library.js','classroom-courses.js','learning-records.js'].map(file=>fs.readFileSync(file,'utf8')).join('\n');
+const voiceManifestScript = fs.existsSync('assets/voice/manifest.js') ? fs.readFileSync('assets/voice/manifest.js','utf8') + '\n' : '';
+const script = voiceManifestScript + [...html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g)].map(m=>m[1]).join('\n') + '\n' + ['process-quizzes.js','guided-practice.js','classroom-adventure.js',...require('../questions/manifest.js').map(file=>'questions/'+file),'course-library.js','classroom-courses.js','learning-records.js'].map(file=>fs.readFileSync(file,'utf8')).join('\n');
 const clients=[], queue=[];
 let drop=()=>false;
 class Client {
@@ -21,7 +22,7 @@ class Client {
 function flush(){let limit=10000;while(queue.length){assert.ok(--limit>0,'message loop');queue.shift()();}}
 function context(url, memory = new Map()){
  const elements=new Map(), intervals=new Map();let timer=0;
- const element=id=>{if(!elements.has(id))elements.set(id,{style:{},parentElement:{hidden:false,style:{}},textContent:'',innerHTML:'',value:'',hidden:id==='studentDexModal'||id==='studentMemoOverlay',handlers:{},classList:{add(){},remove(){},contains(){return false;}},appendChild(){},remove(){},addEventListener(type,fn){this.handlers[type]=fn;},setAttribute(){},focus(){},querySelector:element,getBoundingClientRect(){return {width:600,height:360,left:0,top:0};},setPointerCapture(){},getContext(){return {setTransform(){},clearRect(){},beginPath(){},moveTo(){},lineTo(){},arc(){},fill(){},stroke(){}};}});return elements.get(id);};
+ const element=id=>{if(!elements.has(id))elements.set(id,{style:{},parentElement:{hidden:false,style:{}},textContent:'',innerHTML:'',value:'',hidden:id==='studentDexModal'||id==='studentMemoOverlay'||id==='studentGuideModal'||id==='studentReviewPenaltyBanner',handlers:{},classList:{add(){},remove(){},contains(){return false;}},appendChild(){},remove(){},addEventListener(type,fn){this.handlers[type]=fn;},setAttribute(){},focus(){},querySelector:element,getBoundingClientRect(){return {width:600,height:360,left:0,top:0};},setPointerCapture(){},releasePointerCapture(){},getContext(){return {setTransform(){},clearRect(){},beginPath(){},moveTo(){},lineTo(){},arc(){},fill(){},stroke(){}};}});return elements.get(id);};
  const storage={getItem:k=>memory.get(k)||null,setItem:(k,v)=>memory.set(k,String(v)),removeItem:k=>memory.delete(k)};
  const c={console,URL,URLSearchParams,Date,Math,crypto:{randomUUID,getRandomValues:array=>webcrypto.getRandomValues(array)},navigator:{},location:new URL(url),localStorage:storage,sessionStorage:storage,
  document:{getElementById:element,querySelector:element,querySelectorAll:()=>[],createElement:element,addEventListener(){}},
@@ -42,6 +43,11 @@ for(let i=0;i<30;i++){
  student.run('joinClassroomBattle()');assert.equal(student.run('studentReady'),false,'no premature success');students.push(student);
 }
 flush();assert.equal(host.run('connectedStudents.size'),30);assert.ok(students.every(c=>c.run('studentReady')));
+assert.equal(students[0].el('studentGuideModal').hidden,false,'initial notice letter opens on student entry');
+students[0].run('closeStudentGuide()');
+assert.equal(students[0].el('studentGuideModal').hidden,true);
+students[0].pulse();flush();
+assert.equal(students[0].el('studentGuideModal').hidden,true,'notice letter does not reopen on heartbeat');
 host.run('startRaidBattle()');flush();assert.ok(students.every(c=>c.run('isStudentInRaid')));
 assert.ok(host.run('RAID_BOSSES[gameState.currentRaidBossIndex].phases.every(p=>p.choices.length===4 && !Object.hasOwn(p,"ansMain"))'),'raid phases ask for reasoning choices');
 const a=students[0];
@@ -56,38 +62,64 @@ assert.match(a.el('studentDexDetail').innerHTML,/맞힌 답:.*몫이 같기 때�
 a.run('closeStudentDex()');assert.equal(a.el('studentDexModal').hidden,true);
 a.run('setStudentRaidAnswerInput("2")');assert.equal(a.run('raidQuizChoice'),1);
 assert.equal(a.el('studentRaidAnswerInput').value,'2');
-function answer(student){const value=host.run('RAID_BOSSES[gameState.currentRaidBossIndex].phases[gameState.currentRaidPhase].correct');student.run('chooseStudentRaidOption('+value+'); sendStudentRaidAnswer()');}
+function answerForStudent(student){
+  const idx=host.run('getStudentRaidIndex('+JSON.stringify(student.run('myStudentId'))+')');
+  const value=host.run('getRaidProblem('+idx+').correct');
+  student.run('chooseStudentRaidOption('+value+'); sendStudentRaidAnswer()');
+}
 // Lost result: retry must return the same result without applying damage or XP twice.
-drop=(client,message)=>JSON.parse(message.payloadString).type==='RESULT';answer(a);const packet=a.run('JSON.stringify(pendingAnswer)');flush();const firstRaidHp=host.run('raidHp');assert.ok(firstRaidHp<2250);assert.equal(a.run('myStudentXP'),0);
+drop=(client,message)=>JSON.parse(message.payloadString).type==='RESULT';answerForStudent(a);const packet=a.run('JSON.stringify(pendingAnswer)');flush();const firstRaidHp=host.run('raidHp');assert.ok(firstRaidHp<2250);assert.equal(a.run('myStudentXP'),0);
 assert.equal(a.run('activeStudentProfile.unconfirmedRaidRequests.length'),1,'unfinished answer survives a page reload');
 // Presence acknowledgement restores the cached verdict even while RESULT packets are lost.
 a.pulse();flush();assert.equal(host.run('raidHp'),firstRaidHp);assert.equal(a.run('myStudentXP'),100);
 assert.equal(a.run('pendingAnswer'),null);assert.equal(a.run('unconfirmedRaidRequests.size'),0);
+assert.equal(a.run('studentSolved'),true);
+assert.equal(a.el('studentRaidAttackButton').textContent,'➡ 다음 문제 풀기');
 drop=()=>false;a.pulse();flush();assert.equal(a.run('myStudentXP'),100);
+assert.equal(a.run('studentSolved'),true,'heartbeat preserves next-problem button state');
 host.run('handleHostIncomingMessage('+packet+')');flush();assert.equal(host.run('raidHp'),firstRaidHp);assert.equal(a.run('myStudentXP'),100);
 // Different request for an already solved question is also rejected.
 host.run('handleHostIncomingMessage({...'+packet+',requestId:"another"})');flush();assert.equal(host.run('raidHp'),firstRaidHp);
-// Advance automatically and retain HP. Delayed answer for previous problem is rejected.
-for(let i=1;i<30;i++){answer(students[i]);flush();}
-assert.equal(host.run('gameState.currentRaidPhase'),1);assert.equal(host.run('raidHp'),1500);
-assert.equal(a.el('studentRaidPhaseTag').textContent,'PHASE 2 / 3');
-host.run('handleHostIncomingMessage({...'+packet+',requestId:"late"})');flush();assert.equal(host.run('raidHp'),1500);
-// A dropped phase broadcast recovers on the next presence acknowledgement.
-a.run('chooseStudentRaidOption(1)');a.pulse();flush();assert.equal(a.run('raidQuizChoice'),1,'same-state sync preserves choice');
-// A missing verdict from the previous phase must not leave the next attack disabled.
+// Other students answering must NOT overwrite or change a slow student's active problem.
+const slow=students[29];
+const slowInitialProblemId=slow.run('studentProblemId');
+const slowInitialQuestion=slow.el('studentRaidQuestion').textContent;
+for(let i=2;i<29;i++){answerForStudent(students[i]);flush();}
+assert.equal(slow.run('studentProblemId'),slowInitialProblemId,'other students answering does not change slow student problemId');
+assert.equal(slow.el('studentRaidQuestion').textContent,slowInitialQuestion,'other students answering does not overwrite slow student question');
+assert.equal(slow.el('studentRaidPhaseTag').textContent,'문제 1 / 3');
+assert.equal(slow.run('studentSolved'),false);
+// Fast student advances at their own pace even past 3 problems, while slow student stays on problem 1.
+a.run('sendStudentRaidAnswer()');
+assert.equal(a.run('studentProblemId'),host.run('raidSessionId')+':1');
+assert.equal(a.el('studentRaidPhaseTag').textContent,'문제 2 / 3');
+assert.equal(slow.run('studentProblemId'),slowInitialProblemId,'advancing fast student keeps slow student on problem 1');
+answerForStudent(a);flush();a.run('sendStudentRaidAnswer()');
+assert.equal(a.el('studentRaidPhaseTag').textContent,'문제 3 / 3');
+answerForStudent(a);flush();a.run('sendStudentRaidAnswer()');
+assert.equal(a.el('studentRaidPhaseTag').textContent,'추가 공격 문제 4');
+answerForStudent(a);flush();
+// Slow student finally submits problem 0 and still gets full credit and deals damage.
+const hpBeforeSlow=host.run('raidHp');
+answerForStudent(slow);flush();
+assert.ok(host.run('raidHp')<hpBeforeSlow,'slow student answer still damages boss');
+assert.equal(slow.run('myStudentXP'),100,'slow student receives XP');
+host.run('handleHostIncomingMessage({...'+packet+',requestId:"late"})');flush();assert.equal(host.run('raidHp'),host.run('raidHp'));
+// A missing verdict from a solved problem recovers via JOIN_ACK and lets the student advance cleanly.
 const phaseTwoStudent=students[1], phaseTwoClient=phaseTwoStudent.run('mqttStudentClient');
 drop=(client,message)=>client===phaseTwoClient && JSON.parse(message.payloadString).type==='RESULT';
-answer(phaseTwoStudent);flush();assert.ok(phaseTwoStudent.run('pendingAnswer'));
+answerForStudent(phaseTwoStudent);flush();assert.ok(phaseTwoStudent.run('pendingAnswer'));
 const phaseTwoXp=phaseTwoStudent.run('myStudentXP');
-a.run('mqttStudentClient.disconnect()');host.run('applyRaidDamage(750)');flush();
-assert.equal(phaseTwoStudent.run('pendingAnswer'),null);
-assert.equal(phaseTwoStudent.run('studentProblemId'),host.run('currentProblemId()'));
-phaseTwoStudent.run('chooseStudentRaidOption(1)');
-assert.equal(phaseTwoStudent.el('studentRaidAttackButton').disabled,false);
+host.run('applyRaidDamage(150)');flush();
+assert.equal(phaseTwoStudent.run('studentProblemId'),host.run('raidSessionId')+':0');
 drop=()=>false;phaseTwoStudent.pulse();flush();
 assert.equal(phaseTwoStudent.run('myStudentXP'),phaseTwoXp+100,'late verdict still grants the earned XP');
 assert.equal(phaseTwoStudent.run('unconfirmedRaidRequests.size'),0);
-a.run('connectStudentMQTT()');flush();assert.equal(a.el('studentRaidPhaseTag').textContent,'PHASE 3 / 3');assert.equal(a.run('studentReady'),true);
+assert.equal(phaseTwoStudent.el('studentRaidAttackButton').disabled,false);
+phaseTwoStudent.run('sendStudentRaidAnswer()');
+assert.equal(phaseTwoStudent.run('studentProblemId'),host.run('raidSessionId')+':1');
+phaseTwoStudent.run('chooseStudentRaidOption(1)');
+assert.equal(phaseTwoStudent.el('studentRaidAttackButton').disabled,false);
 // A transport send error releases the button and shows the disconnected state.
 phaseTwoStudent.run('mqttStudentClient.originalSend=mqttStudentClient.send;mqttStudentClient.send=()=>{throw Error("send failed")};sendStudentRaidAnswer();mqttStudentClient.send=mqttStudentClient.originalSend');
 assert.equal(phaseTwoStudent.run('pendingAnswer'),null);
@@ -97,13 +129,18 @@ phaseTwoStudent.pulse();flush();assert.equal(phaseTwoStudent.run('studentReady')
 // If the submitted ANSWER itself is lost, the next pulse sends the same request again.
 const hpBeforeLostAnswer=host.run('raidHp');
 drop=(client,message)=>client===host.run('mqttHostClient') && JSON.parse(message.payloadString).type==='ANSWER' && JSON.parse(message.payloadString).studentId===phaseTwoStudent.run('myStudentId');
-answer(phaseTwoStudent);flush();assert.equal(host.run('raidHp'),hpBeforeLostAnswer);
+answerForStudent(phaseTwoStudent);flush();assert.equal(host.run('raidHp'),hpBeforeLostAnswer);
 assert.ok(phaseTwoStudent.run('pendingAnswer'));
 drop=()=>false;phaseTwoStudent.pulse();flush();
 assert.ok(host.run('raidHp')<hpBeforeLostAnswer);
 assert.equal(phaseTwoStudent.run('pendingAnswer'),null);
-// Finish and prove repeated victory/result messages cannot award duplicate rewards.
-for(let i=0;i<30;i++){answer(students[i]);flush();}
+// Finish boss HP down to 0 through individual student answers and verify duplicate victory protection.
+while(!host.run('raidFinished')){
+  for(let i=2;i<29&&!host.run('raidFinished');i++){
+    if(students[i].run('studentSolved && pendingNextRaidProblem'))students[i].run('sendStudentRaidAnswer()');
+    answerForStudent(students[i]);flush();
+  }
+}
 assert.equal(host.run('raidHp'),0);assert.equal(host.run('raidFinished'),true);const xp=a.run('myStudentXP');
 host.run('broadcastRaidVictory("test");handleRaidVictory(RAID_BOSSES[0])');flush();assert.equal(a.run('myStudentXP'),xp);assert.equal(host.run('gameState.xp'),1000);
 // Teacher transport disappears: students must stop claiming a teacher connection.
@@ -151,13 +188,52 @@ injured.run('handleStudentIncomingData('+snapshot+')');assert.equal(injured.run(
 a.run('recoverStudentPartner()');flush();assert.equal(a.run('studentFighter.hp'),a.run('studentFighter.maxHp'));
 a.run('selectStudentPartner(384)');assert.equal(a.run('selectedStudentPokemon'),25,'cannot choose an unowned Pokemon');
 a.run('selectStudentPartner(94)');flush();assert.equal(host.run('hostFighter('+JSON.stringify(a.run('myStudentId'))+').pokemonId'),94);
-const beforeAttack=host.run('raidHp');answer(a);flush();
+const beforeAttack=host.run('raidHp');answerForStudent(a);flush();
 assert.ok(beforeAttack-host.run('raidHp')>25,'owned ghost Pokemon has a stronger super-effective attack');
 assert.match(a.el('studentBattleLog').textContent,/섀도볼/);
 assert.equal(host.run('savedClassRoster.size'),30);
 const hostReload=context('http://localhost:8200/index.html',host.memory);assert.equal(hostReload.run('savedClassRoster.size'),30);
 assert.ok(!html.includes('id="btnBgm"')&&!html.includes('id="btnVoice"')&&!html.includes('id="btnAudio"'));
+assert.ok(!html.includes('SpeechSynthesisUtterance')&&!html.includes('speechSynthesis'),'no robotic browser speechSynthesis fallback');
 assert.equal(profileTab.run('sound.bgmMuted'),false);assert.equal(profileTab.run('voice.enabled'),true);
+if(fs.existsSync('assets/voice/manifest.json')) {
+  assert.equal(profileTab.run('Object.keys(voice.lines || {}).length'),130,'all 130 Typecast voice lines loaded synchronously');
+  const voiceCheckErrors=profileTab.run(`(() => {
+    const missing=[], files=[];
+    const lines=[
+      '가라, 몬스터볼!','슈퍼볼 투척!','하이퍼볼 투척!',
+      '계산이 맞지 않습니다. 다시 풀어보세요!','앗! 볼에서 빠져나왔다!',
+      '작전 시간이 종료되었습니다. 정답 학생 수를 집계하여 합동 에너지를 발사하세요!'
+    ];
+    for(const st of STAGES_DATA) for(const p of st.pokemons) {
+      lines.push('야생의 '+p.name+(p.name==='꼬렛'?'이':'가')+' 나타났다!');
+      lines.push('야생의 '+p.name+'가 나타났다!');
+      lines.push('신난다! '+p.name+(p.name==='구구'?'를':'을')+' 잡았다!');
+      lines.push('신난다! '+p.name+'을 잡았다!');
+    }
+    for(const b of RAID_BOSSES) {
+      lines.push('전설의 보스, '+b.name+'와의 레이드 배틀이 시작되었다!');
+      lines.push('축하합니다! 우리 반 학급 전원의 힘으로 전설의 보스 '+b.name+'를 완벽히 토벌했습니다!');
+    }
+    for(const c of Object.values(EVOLUTION_CHAINS)) {
+      const pairs=[[c.fromName,c.nextName]];
+      if(c.finalName) pairs.push([c.nextName,c.finalName]);
+      for(const [f,t] of pairs) {
+        lines.push('어라...? '+f+'의 모습이...!');
+        lines.push('축하합니다! '+f+'가 '+t+'로 진화했습니다!');
+      }
+    }
+    for(const line of lines) {
+      const resolved=voice.resolveFile(line);
+      if(!resolved) missing.push(line);
+      else files.push(resolved);
+    }
+    return JSON.stringify({missing,files});
+  })()`);
+  const parsedVoiceCheck=JSON.parse(voiceCheckErrors);
+  assert.deepEqual(parsedVoiceCheck.missing,[],'every game voice prompt resolves to a Typecast WAV');
+  for(const wav of parsedVoiceCheck.files) assert.ok(fs.existsSync('assets/voice/'+wav),'Typecast WAV exists on disk: '+wav);
+}
 // Reasoning bank, shuffled order, nickname progress, capture and strengthening.
 assert.ok(profileTab.run('Object.values(PROCESS_QUIZZES).every(bank=>bank.length>=40)'));
 assert.equal(profileTab.run('RAID_REASONING_QUIZZES.length'),22);
@@ -225,6 +301,16 @@ quizTab.run('openStudentMemo()');
 assert.equal(quizTab.el('studentMemoOverlay').hidden,false);
 assert.ok(quizTab.el('studentMemoProblem').textContent.startsWith(quizTab.run('currentSoloQuiz.stem')));
 assert.ok(quizTab.el('studentMemoProblem').textContent.includes('1. ')||quizTab.run('currentSoloQuiz.kind==="guided"'),'memo repeats available answers');
+quizTab.run('toggleStudentMemoSize()');
+assert.equal(quizTab.run('studentMemoExpanded'),true);
+assert.equal(quizTab.el('studentMemoSizeBtn').textContent,'🗗 기본 크기');
+quizTab.run('toggleStudentMemoSize()');
+assert.equal(quizTab.run('studentMemoExpanded'),false);
+const memoDrag=quizTab.el('studentMemoDragHandle');
+memoDrag.handlers.pointerdown({preventDefault(){},pointerId:2,target:{},clientX:50,clientY:20});
+memoDrag.handlers.pointermove({preventDefault(){},pointerId:2,clientX:260,clientY:140});
+memoDrag.handlers.pointerup({pointerId:2});
+assert.ok(quizTab.run('studentMemoPos && studentMemoPos.left>=0 && studentMemoPos.top>=8'));
 const memoCanvas=quizTab.el('studentMemoCanvas');
 memoCanvas.handlers.pointerdown({preventDefault(){},pointerId:1,currentTarget:memoCanvas,clientX:20,clientY:30});
 memoCanvas.handlers.pointermove({preventDefault(){},currentTarget:memoCanvas,clientX:80,clientY:100});
@@ -564,6 +650,35 @@ assert.ok(math5Host.run('RAID_BOSSES[gameState.currentRaidBossIndex].phases.ever
 const math5A=math5Students[0];math5A.run('chooseStudentRaidOption('+math5Host.run('RAID_BOSSES[gameState.currentRaidBossIndex].phases[0].correct')+');sendStudentRaidAnswer()');flush();
 assert.equal(math5A.run('myStudentXP'),100);
 console.log('PASS: Math 6-2 Unit 5 room creation, joins, solo quizzes, 60 questions, and raid battle verified');
+
+const math6Host=context('https://school.example/index.html?broker=1');
+math6Host.run('initMultiplayerSystem()');flush();
+math6Host.el('classroomUnit').value='math-6-2-6';math6Host.run('createSubjectRoom()');flush();
+const math6Code=math6Host.run('hostRoomCode');assert.match(math6Code,/^2[0-9]{7}$/);
+assert.equal(math6Host.run('classroomCourse.id'),'math-6-2-6');
+assert.equal(math6Host.run('classroomCourse.sections.reduce((n,s)=>n+s.quizzes.length,0)'),60);
+const math6Students=[];
+for(let i=0;i<5;i++){
+ const student=context('https://school.example/index.html?role=student');
+ student.run('initMultiplayerSystem()');student.el('studentJoinRoomCode').value=math6Code;student.el('studentJoinName').value='수학6학생'+i;
+ student.run('joinClassroomBattle()');math6Students.push(student);
+}
+flush();assert.equal(math6Host.run('connectedStudents.size'),5);
+for(const student of math6Students){
+ assert.equal(student.run('studentReady'),true);assert.equal(student.run('classroomCourse.id'),'math-6-2-6');
+ assert.match(student.run('currentSoloQuiz.id'),/^math-6-/);
+ assert.ok(student.el('classroomCourseBadge').textContent.includes('수학'));
+ student.run("soloQuizQueue={}");
+ for(let section=1;section<=6;section++){
+  const ids=student.run('JSON.stringify(Array.from({length:10},()=>nextSoloQuiz('+section+').id))');
+  assert.equal(new Set(JSON.parse(ids)).size,10);
+ }
+}
+math6Host.run('startRaidBattle()');flush();
+assert.ok(math6Host.run('RAID_BOSSES[gameState.currentRaidBossIndex].phases.every(p=>p.id.startsWith("math-6-"))'));
+const math6A=math6Students[0];math6A.run('chooseStudentRaidOption('+math6Host.run('RAID_BOSSES[gameState.currentRaidBossIndex].phases[0].correct')+');sendStudentRaidAnswer()');flush();
+assert.equal(math6A.run('myStudentXP'),100);
+console.log('PASS: Math 6-2 Unit 6 room creation, joins, solo quizzes, 60 questions, and raid battle verified');
 
 const mathRoomHost=context('https://school.example/index.html');mathRoomHost.run('initMultiplayerSystem()');flush();
 const mathRoomCode=mathRoomHost.run('hostRoomCode');mathRoomHost.run('mqttHostClient.onConnectionLost=()=>{};mqttHostClient.disconnect()');

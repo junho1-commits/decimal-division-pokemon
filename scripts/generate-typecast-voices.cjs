@@ -52,9 +52,13 @@ if (process.argv.includes('--dry-run')) {
 
 if(process.argv.includes('--sync-manifest')) {
   const readyLines=Object.fromEntries(Object.entries(manifest).filter(([,file])=>fs.existsSync(path.join(voiceDir,file))));
+  const payload=JSON.stringify({voice:savedManifest.voice,lines:readyLines},null,2);
   const temporary=path.join(voiceDir,'manifest.pending.json');
-  fs.writeFileSync(temporary,JSON.stringify({voice:savedManifest.voice,lines:readyLines},null,2)+'\n');
+  fs.writeFileSync(temporary,payload+'\n');
   fs.renameSync(temporary,path.join(voiceDir,'manifest.json'));
+  const temporaryJs=path.join(voiceDir,'manifest.pending.js');
+  fs.writeFileSync(temporaryJs,'window.TYPECAST_VOICE_MANIFEST = '+payload+';\n');
+  fs.renameSync(temporaryJs,path.join(voiceDir,'manifest.js'));
   console.log(Object.keys(readyLines).length+' recorded lines indexed. No API request made.');
   process.exit(0);
 }
@@ -104,9 +108,16 @@ async function main() {
   function checkpoint() {
     checkpointQueue=checkpointQueue.catch(()=>{}).then(async()=>{
       const target=path.join(dir,'manifest.json'),temporary=path.join(dir,'manifest.pending.json');
-      const content=JSON.stringify({voice,lines:Object.fromEntries(entries.filter(([,file])=>fs.existsSync(path.join(dir,file))))},null,2)+'\n';
+      const targetJs=path.join(dir,'manifest.js'),temporaryJs=path.join(dir,'manifest.pending.js');
+      const payload=JSON.stringify({voice,lines:Object.fromEntries(entries.filter(([,file])=>fs.existsSync(path.join(dir,file))))},null,2);
+      const content=payload+'\n';
+      const contentJs='window.TYPECAST_VOICE_MANIFEST = '+payload+';\n';
       for(let attempt=0;attempt<6;attempt++) {
-        try {await fs.promises.writeFile(temporary,content);await fs.promises.rename(temporary,target);return;}
+        try {
+          await fs.promises.writeFile(temporary,content);await fs.promises.rename(temporary,target);
+          await fs.promises.writeFile(temporaryJs,contentJs);await fs.promises.rename(temporaryJs,targetJs);
+          return;
+        }
         catch(error){if(attempt===5)throw error;await new Promise(resolve=>setTimeout(resolve,1000));}
       }
     });

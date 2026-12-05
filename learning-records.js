@@ -1,5 +1,5 @@
 /* Browser-local assessment records; uses the existing classroom transport only. */
-const LEARNING_RECORD_KEY='pokemon_learning_records_v1',LEARNING_RECORD_LIMIT=10000;
+const LEARNING_RECORD_KEY='pokemon_learning_records_v1',LEARNING_RECORD_LIMIT=10000,WRONG_REVIEW_DEADLINE_MS=60*60*1000;
 let learningRecords=[],learningStorageWarning='',learningReviewMode=false,learningReviewIndex=0,learningSoloQuiz=null;
 const learningTimers={solo:{key:'',at:Date.now()},raid:{key:'',at:Date.now()},pvp:{key:'',at:Date.now()}};
 try{const saved=JSON.parse(localStorage.getItem(LEARNING_RECORD_KEY)||'[]');if(Array.isArray(saved))learningRecords=saved.filter(r=>r&&typeof r.eventId==='string'&&typeof r.correct==='boolean'&&typeof r.courseId==='string').slice(-LEARNING_RECORD_LIMIT);}catch(e){learningStorageWarning='저장된 학습 기록을 불러오지 못했습니다.';}
@@ -23,25 +23,34 @@ function appendLearningRecord(record){
 function recordHostLearning(studentId,quiz,choice,correct,mode,eventId,elapsedMs){
  const student=connectedStudents.get(studentId);if(!student)return;
  const record=makeLearningRecord(quiz,choice,correct,mode,eventId,elapsedMs,student.name);appendLearningRecord(record);
- sendClassroomMessage(mqttHostClient,'to_student/'+studentId,{type:'LEARNING_RESULT',courseId:classroomCourse.id,eventId,correct,quiz:{id:quiz.id,stem:quiz.stem||quiz.question,choices:quiz.choices,correct:quiz.correct,explanation:quiz.explanation}});
+ sendClassroomMessage(mqttHostClient,'to_student/'+studentId,{type:'LEARNING_RESULT',courseId:classroomCourse.id,mode,eventId,correct,quiz:{id:quiz.id,stem:quiz.stem||quiz.question,choices:quiz.choices,correct:quiz.correct,explanation:quiz.explanation}});
 }
 function learningProfile(){
  if(!activeStudentProfile)return null;
  const p=activeStudentProfile;if(!Array.isArray(p.learningPending))p.learningPending=[];if(!Array.isArray(p.learningWrong))p.learningWrong=[];if(!Array.isArray(p.learningSeen))p.learningSeen=[];return p;
 }
-function rememberLearningOutcome(quiz,correct,eventId,courseId=classroomCourse.id){
+function rememberLearningOutcome(quiz,correct,eventId,courseId=classroomCourse.id,mode='solo'){
  const p=learningProfile();if(!p||p.learningSeen.includes(eventId))return;
  p.learningSeen.push(eventId);p.learningSeen=p.learningSeen.slice(-1000);
+ const existing=p.learningWrong.find(q=>q.courseId===courseId&&q.quiz.id===quiz.id);
  p.learningWrong=p.learningWrong.filter(q=>!(q.courseId===courseId&&q.quiz.id===quiz.id));
- if(!correct&&quiz.id&&Array.isArray(quiz.choices))p.learningWrong.push({courseId,quiz:JSON.parse(JSON.stringify(quiz))});
+ if(!correct&&quiz.id&&(Array.isArray(quiz.choices)||quiz.kind==='guided')){
+  const now=Date.now();
+  const deadlineAt=existing?.deadlineAt&&!existing.penaltyApplied?existing.deadlineAt:(mode==='solo'?now+WRONG_REVIEW_DEADLINE_MS:null);
+  const cleanQuiz=JSON.parse(JSON.stringify(quiz));
+  delete cleanQuiz._reviewCourseId;
+  p.learningWrong.push({courseId,quiz:cleanQuiz,wrongAt:existing?.wrongAt||now,deadlineAt,penaltyApplied:false});
+ }
  p.learningWrong=p.learningWrong.slice(-200);saveStudentProfile();updateLearningReviewStatus();
 }
 function recordSoloLearning(quiz,correct,choice){
  const p=learningProfile();if(!p)return;
  const eventId=crypto.randomUUID();let selected=choice;
  if(quiz.kind==='guided')selected=[...document.querySelectorAll('#studentSoloOptions input')].map(e=>e.value).join(' / ');
- const record=makeLearningRecord(quiz,selected,correct,learningReviewMode?'review':'solo',eventId,learningElapsed('solo'),myStudentName);
- rememberLearningOutcome(quiz,correct,eventId);
+ const targetCourseId=learningReviewMode&&quiz._reviewCourseId?quiz._reviewCourseId:classroomCourse.id;
+ const mode=learningReviewMode?'review':'solo';
+ const record=makeLearningRecord(quiz,selected,correct,mode,eventId,learningElapsed('solo'),myStudentName);
+ rememberLearningOutcome(quiz,correct,eventId,targetCourseId,mode);
  p.learningPending.push({room:hostRoomCode,record});p.learningPending=p.learningPending.slice(-1000);saveStudentProfile();flushLearningPending();
 }
 function flushLearningPending(){
@@ -61,32 +70,134 @@ handleHostIncomingMessage=function(data){
 const learningStudentIncoming=handleStudentIncomingData;
 handleStudentIncomingData=function(data){
  if(data?.type==='LEARNING_ACK'){const p=learningProfile();if(p){p.learningPending=p.learningPending.filter(e=>e.record.eventId!==data.eventId);saveStudentProfile();}return;}
- if(data?.type==='LEARNING_RESULT'){if(data.courseId===classroomCourse.id)rememberLearningOutcome(data.quiz,data.correct,data.eventId,data.courseId);return;}
+ if(data?.type==='LEARNING_RESULT'){if(data.courseId===classroomCourse.id)rememberLearningOutcome(data.quiz,data.correct,data.eventId,data.courseId,data.mode||'raid');return;}
  learningStudentIncoming(data);
  if(data?.type==='RAID_START')learningTimer('raid',data.problemId);
  if(data?.type==='PVP_ROUND')learningTimer('pvp',data.matchId+':'+data.round);
  if(data?.type==='JOIN_ACK')flushLearningPending();
 };
 setInterval(flushLearningPending,5000);
+function reviewableWrongList(profile=learningProfile()){
+ if(!profile)return [];
+ return profile.learningWrong.filter(e=>e&&(e.courseId===classroomCourse.id||(e.deadlineAt&&!e.penaltyApplied))).sort((a,b)=>(a.deadlineAt||Infinity)-(b.deadlineAt||Infinity));
+}
+function formatRemainingMs(ms){
+ const totalSec=Math.max(0,Math.ceil(ms/1000));
+ const min=Math.floor(totalSec/60),sec=totalSec%60;
+ return min>0?(min+'분 '+String(sec).padStart(2,'0')+'초'):(sec+'초');
+}
+function showWrongReviewPenaltyNotice(message){
+ const banner=document.getElementById('studentReviewPenaltyBanner');
+ const text=document.getElementById('studentReviewPenaltyText');
+ if(!banner||!text)return;
+ text.textContent=message;
+ banner.hidden=false;
+}
+function dismissWrongReviewPenaltyNotice(){
+ const banner=document.getElementById('studentReviewPenaltyBanner');
+ if(banner)banner.hidden=true;
+}
+function checkExpiredWrongReviews(now=Date.now()){
+ const p=learningProfile();
+ if(!p)return [];
+ const expired=p.learningWrong.filter(e=>e&&e.deadlineAt&&!e.penaltyApplied&&e.deadlineAt<=now);
+ if(!expired.length)return [];
+ const lostMessages=[];
+ for(const entry of expired){
+  entry.penaltyApplied=true;
+  entry.deadlineAt=null;
+  if(typeof loseRandomStudentPokemon==='function'&&Array.isArray(studentCaughtList)&&studentCaughtList.length>0){
+   const msg=loseRandomStudentPokemon().trim();
+   if(msg)lostMessages.push(msg);
+  }
+ }
+ saveStudentProfile();
+ if(lostMessages.length){
+  sound.playError();
+  showWrongReviewPenaltyNotice('⏰ 1시간 내에 오답 복습을 완료하지 않아 포켓몬이 사라졌어요! ('+lostMessages.join(' · ')+')');
+ }else{
+  showWrongReviewPenaltyNotice('⏰ 1시간 안에 오답 복습을 완료하지 못해 기한이 지났어요. [오답 복습]에서 꼭 다시 풀어보세요!');
+ }
+ updateLearningReviewStatus();
+ return lostMessages;
+}
 const learningSoloRender=renderStudentSoloGame;
-renderStudentSoloGame=function(){learningSoloRender();if(currentSoloQuiz!==learningSoloQuiz){learningSoloQuiz=currentSoloQuiz;learningTimers.solo={key:currentSoloQuiz?.id||'',at:Date.now()};}updateLearningReviewStatus();};
+renderStudentSoloGame=function(){learningSoloRender();if(currentSoloQuiz!==learningSoloQuiz){learningSoloQuiz=currentSoloQuiz;learningTimers.solo={key:currentSoloQuiz?.id||'',at:Date.now()};}checkExpiredWrongReviews();updateLearningReviewStatus();};
 const learningNextSolo=nextSoloQuiz;
 nextSoloQuiz=function(stageId){
- if(learningReviewMode){const list=(learningProfile()?.learningWrong||[]).filter(e=>e.courseId===classroomCourse.id);if(list.length)return JSON.parse(JSON.stringify(list[learningReviewIndex++%list.length].quiz));learningReviewMode=false;}
+ if(learningReviewMode){
+  const list=reviewableWrongList();
+  if(list.length){
+   const entry=list[learningReviewIndex++%list.length];
+   const quiz=JSON.parse(JSON.stringify(entry.quiz));
+   quiz._reviewCourseId=entry.courseId;
+   return quiz;
+  }
+  learningReviewMode=false;
+ }
  return learningNextSolo(stageId);
 };
 function updateLearningReviewStatus(){
- const count=(learningProfile()?.learningWrong||[]).filter(e=>e.courseId===classroomCourse.id).length;
- document.getElementById('studentReviewButton').textContent=learningReviewMode?'일반 학습으로 돌아가기':'오답 복습 ('+count+')';
- document.getElementById('studentReviewStatus').textContent=learningReviewMode?'오답 복습 중 · 정답 보상은 일반 학습과 같아요.':count?'이 단원에서 틀린 '+count+'문항을 다시 풀 수 있어요.':'';
+ const list=reviewableWrongList();
+ const count=list.length;
+ const now=Date.now();
+ const activeDeadlines=list.filter(e=>e.deadlineAt&&!e.penaltyApplied&&e.deadlineAt>now).map(e=>e.deadlineAt).sort((a,b)=>a-b);
+ const remainText=activeDeadlines.length?formatRemainingMs(activeDeadlines[0]-now):'';
+ const btn=document.getElementById('studentReviewButton');
+ const statusEl=document.getElementById('studentReviewStatus');
+ if(btn){
+  if(learningReviewMode){
+   btn.textContent=remainText?('일반 학습으로 돌아가기 · ⏰ '+remainText):'일반 학습으로 돌아가기';
+   btn.classList.remove('urgent-review');
+  }else if(remainText){
+   btn.textContent='⏰ 오답 복습 ('+count+') · '+remainText+' 남음';
+   btn.classList.add('urgent-review');
+  }else{
+   btn.textContent='오답 복습 ('+count+')';
+   btn.classList.remove('urgent-review');
+  }
+ }
+ if(statusEl){
+  if(learningReviewMode){
+   statusEl.textContent=!count?'✓ 오답 복습 완료! [다음 생각 문제] 또는 위 버튼을 누르면 일반 학습으로 돌아가요.':remainText?'오답 복습 중 · 남은 시간 '+remainText+' · 정답 보상은 일반 학습과 같아요.':'오답 복습 중 · 정답 보상은 일반 학습과 같아요.';
+  }else if(remainText){
+   statusEl.textContent='⏰ '+remainText+' 안에 오답 복습을 완료하지 않으면 포켓몬이 사라져요! (미완료 '+activeDeadlines.length+'문항)';
+  }else if(count){
+   statusEl.textContent='이 단원에서 틀린 '+count+'문항을 다시 풀 수 있어요.';
+  }else{
+   statusEl.textContent='';
+  }
+ }
 }
 function toggleLearningReview(){
- const count=(learningProfile()?.learningWrong||[]).filter(e=>e.courseId===classroomCourse.id).length;
+ const count=reviewableWrongList().length;
  if(!learningReviewMode&&!count){document.getElementById('studentReviewStatus').textContent='이 단원에 복습할 오답이 없습니다.';return;}
  learningReviewMode=!learningReviewMode;learningReviewIndex=0;currentSoloQuiz=null;soloCaptureBusy=false;renderStudentSoloGame();
 }
 const learningApplyCourse=applyClassroomCourse;
 applyClassroomCourse=function(course){if(course.id!==classroomCourse.id)learningReviewMode=false;learningApplyCourse(course);};
+const learningLoadProfile=loadStudentProfile;
+loadStudentProfile=function(name){
+ learningLoadProfile(name);
+ dismissWrongReviewPenaltyNotice();
+ checkExpiredWrongReviews();
+ updateLearningReviewStatus();
+};
+const learningSwitchProfile=switchStudentProfile;
+switchStudentProfile=function(){
+ learningSwitchProfile();
+ dismissWrongReviewPenaltyNotice();
+};
+setInterval(()=>{
+ if(!activeStudentProfile)return;
+ const hasDeadline=activeStudentProfile.learningWrong?.some(e=>e&&e.deadlineAt&&!e.penaltyApplied);
+ if(!hasDeadline)return;
+ checkExpiredWrongReviews();
+ updateLearningReviewStatus();
+},1000);
+if(typeof document!=='undefined'&&document.addEventListener){
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&activeStudentProfile)checkExpiredWrongReviews();});
+}
 function learningAggregate(records,key){
  const groups=new Map();for(const r of records){const id=key(r);if(!groups.has(id))groups.set(id,{label:id,total:0,right:0,last:r});const group=groups.get(id);group.total++;group.right+=r.correct?1:0;group.last=r;}return [...groups.values()].map(g=>({...g,rate:Math.round(g.right/g.total*100)}));
 }

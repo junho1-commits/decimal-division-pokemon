@@ -27,11 +27,15 @@ let lastSoloQuizId = {};
 let lastStudentEncounter = '';
 let currentRaidQuiz = null;
 let raidQuizChoice = -1;
+let pendingNextRaidProblem = null;
+let studentGuideShownFor = '';
 const unconfirmedRaidRequests = new Set();
 let teacherSoloQuiz = null;
 let teacherSoloChoice = -1;
 let adventureBattleLog = [];
 const raidFighters = new Map();
+let raidProblemDeck = [];
+const studentRaidProgress = new Map();
 // Every lesson starts with common encounters, independent of its math difficulty.
 for (const stage of STAGES_DATA) {
   for (const poke of [{id:19,name:'꼬렛',type:'노말',typeBg:'#a78bfa',cp:180},{id:16,name:'구구',type:'노말/비행',typeBg:'#a16207',cp:240}]) {
@@ -166,7 +170,7 @@ function loadStudentProfile(name) {
   for (const id of Array.isArray(saved.rewardedRaids) ? saved.rewardedRaids : []) rewardedRaids.add(id);
   for (const id of Array.isArray(saved.unconfirmedRaidRequests) ? saved.unconfirmedRaidRequests : [])
     if (typeof id==='string' && id.length<=100 && !receivedResults.has(id)) unconfirmedRaidRequests.add(id);
-  pendingAnswer = null; studentFighter = null;
+  pendingAnswer = null; studentFighter = null; pendingNextRaidProblem = null;
   currentSoloQuiz = null; soloQuizChoice = -1; soloQuizQueue = {}; lastSoloQuizId = {}; lastStudentEncounter='';
   saveStudentProfile();
 }
@@ -219,10 +223,12 @@ function switchStudentProfile() {
   studentMemoStrokes=[];studentMemoCurrent=null;
   document.getElementById('studentMemoOverlay').hidden=true;
   closeStudentDex();
+  closeStudentGuide();
+  studentGuideShownFor='';
   saveStudentProfile();
   clearInterval(classroomPulseTimer); clearTimeout(studentRetryTimer); clearTimeout(soloCaptureTimer);
   if (mqttStudentClient) { mqttStudentClient.onConnectionLost = () => {}; if (mqttStudentClient.isConnected()) mqttStudentClient.disconnect(); }
-  mqttStudentClient = null; studentReady = false; pendingAnswer = null; soloCaptureBusy = false;
+  mqttStudentClient = null; studentReady = false; pendingAnswer = null; pendingNextRaidProblem = null; soloCaptureBusy = false;
   isStudentInRaid = false; studentTrainingRaidId = ''; studentClosedRaidId = ''; activeStudentProfile = null;
   document.getElementById('studentSoloBox').style.display = 'none';
   document.getElementById('studentRaidBox').style.display = 'none';
@@ -295,7 +301,7 @@ renderStudentSoloGame = function () {
 };
 function playStudentPokemonVoice(text) {
   // Play only recorded character voices, preserving the existing Typecast actor.
-  Promise.resolve(voice.ready).then(()=>{if(voice.lines?.[text])voice.speak(text);});
+  Promise.resolve(voice.ready).then(()=>{if(voice.resolveFile?voice.resolveFile(text):voice.lines?.[text])voice.speak(text);});
 }
 function chooseStudentSoloOption(index) {
   if(soloCaptureBusy || !currentSoloQuiz || currentSoloQuiz.kind==='guided' || index<0 || index>=currentSoloQuiz.choices.length)return;
@@ -362,8 +368,9 @@ function renderStudentPartner() {
   document.getElementById('studentPartnerRecover').hidden = !stats || !fighter || hp > 0;
   document.getElementById('studentGoCapture').hidden = !!stats;
   const attack = document.getElementById('studentRaidAttackButton');
-  attack.disabled = !!stats && hp <= 0 || studentSolved || !!pendingAnswer || !studentReady || raidQuizChoice<0;
-  attack.textContent = !studentReady ? '🟡 선생님 연결 확인 중…' : studentSolved ? '✓ 풀이 완료 · 다음 문제 대기' : pendingAnswer ? '풀이 확인 중…' : raidQuizChoice<0 ? '✏️ 답을 고르거나 입력하세요' : stats ? '⚡ ' + stats.move + ' 사용!' : '🤝 풀이 제출 · 팀 응원!';
+  const canAdvance = !!(studentSolved && pendingNextRaidProblem);
+  attack.disabled = !canAdvance && (!!stats && hp <= 0 || studentSolved || !!pendingAnswer || !studentReady || raidQuizChoice<0);
+  attack.textContent = canAdvance ? '➡ 다음 문제 풀기' : !studentReady ? '🟡 선생님 연결 확인 중…' : studentSolved ? '✓ 풀이 완료 · 다음 문제 대기' : pendingAnswer ? '풀이 확인 중…' : raidQuizChoice<0 ? '✏️ 답을 고르거나 입력하세요' : stats ? '⚡ ' + stats.move + ' 사용!' : '🤝 풀이 제출 · 팀 응원!';
 }
 const baseSetStudentConnection=setStudentConnection;
 setStudentConnection=function (text,ready) {
@@ -452,7 +459,26 @@ function showStudentDexDetail(id) {
   const questions=history.length ? history.map((item,index)=>'<li><strong>문제 '+(index+1)+':</strong> '+escapeClassroomText(item.stem)+(item.answer?'<br><b>맞힌 답:</b> '+escapeClassroomText(item.answer):'')+'<br><small>'+escapeClassroomText(item.explanation||'')+'</small></li>').join('') : '<li>기록 기능을 추가하기 전에 포획한 포켓몬이라 당시 맞힌 문제는 저장되어 있지 않아요.</li>';
   detail.innerHTML='<img src="'+studentArtworkUrl(id)+'" alt="'+escapeClassroomText(p.name)+'"><div><strong>No. '+String(id).padStart(3,'0')+' · '+(activeStudentProfile?.shinyCaught?.includes(id)?'✨ 이로치 ':'')+escapeClassroomText(p.name)+'</strong><span>'+escapeClassroomText(p.type)+' · '+(p.stageId==='RAID'?'전설 레이드':p.stageId+'차시')+' · Lv.'+stats.level+' · CP '+stats.cp+'</span><span>강화 +'+power+' · 누적 '+captureCount(id)+'마리 · 강화용 중복 '+energy+'마리 / 2 · '+(selectedStudentPokemon===id?'현재 출전 파트너':'보유 중')+'</span><button type="button" class="adventure-button" onclick="selectStudentPartner('+id+');showStudentDexDetail('+id+')">'+(selectedStudentPokemon===id?'✓ 출전 중':'레이드 파트너로 선택')+'</button><section class="student-dex-questions"><b>📘 포획할 때 맞힌 문제</b><ol>'+questions+'</ol></section></div>';
 }
-window.addEventListener('keydown',event=>{if(event.key==='Escape'&&!document.getElementById('studentDexModal').hidden)closeStudentDex();});
+function openStudentGuide() {
+  const modal = document.getElementById('studentGuideModal');
+  if (!modal) return;
+  modal.hidden = false;
+  modal.querySelector?.('.student-guide-confirm')?.focus?.();
+}
+function closeStudentGuide() {
+  const modal = document.getElementById('studentGuideModal');
+  if (!modal || modal.hidden) return;
+  modal.hidden = true;
+  document.querySelector?.('.student-guide-button')?.focus?.();
+}
+function maybeShowStudentGuide() {
+  if (!activeStudentProfile || isStudentInRaid) return;
+  if (document.getElementById('studentSoloBox')?.style.display === 'none') return;
+  if (studentGuideShownFor === activeStudentProfile.name) return;
+  studentGuideShownFor = activeStudentProfile.name;
+  openStudentGuide();
+}
+window.addEventListener('keydown',event=>{if(event.key==='Escape'){if(document.getElementById('studentGuideModal')?.hidden===false)closeStudentGuide();else if(document.getElementById('studentDexModal')?.hidden===false)closeStudentDex();}});
 sendStudentPresence = function () {
   refreshDailyStudy();
   sendClassroomMessage(mqttStudentClient,'to_host',{type:'JOIN',studentId:myStudentId,name:myStudentName,
@@ -486,10 +512,47 @@ function hostFighter(studentId) {
   }
   return raidFighters.get(key);
 }
+function normalizeRaidQuiz(quiz) {
+  return {id:quiz.id,question:quiz.stem,formula:'풀이 과정을 고르세요',choices:quiz.choices,correct:quiz.correct,explanation:quiz.explanation};
+}
+function getRaidProblem(index) {
+  const safeIndex = Math.max(0, Math.floor(Number(index) || 0));
+  while (raidProblemDeck.length <= safeIndex) {
+    const batch = variedBattleQuizzes().map(normalizeRaidQuiz);
+    if (!batch.length) break;
+    raidProblemDeck.push(...batch);
+  }
+  return raidProblemDeck[safeIndex];
+}
+function getStudentRaidIndex(studentId) {
+  return studentRaidProgress.get(studentId) || 0;
+}
+function studentRaidProblemId(index) {
+  return raidSessionId + ':' + index;
+}
+function buildRaidProblemPayload(index) {
+  const boss = RAID_BOSSES[gameState.currentRaidBossIndex];
+  const problem = getRaidProblem(index);
+  return {
+    problemId: studentRaidProblemId(index),
+    phase: index,
+    phaseCount: boss.phases.length,
+    questionId: problem.id,
+    formula: problem.formula,
+    question: problem.question,
+    choices: [...problem.choices]
+  };
+}
+function formatStudentRaidPhaseLabel(phase, phaseCount) {
+  const num = (Number(phase) || 0) + 1;
+  const total = Number(phaseCount) || 3;
+  return num <= total ? ('문제 ' + num + ' / ' + total) : ('추가 공격 문제 ' + num);
+}
 function sendAdventureAck(studentId) {
   const requestIds=connectedStudents.get(studentId)?.pendingRequestIds||[];
-  sendClassroomMessage(mqttHostClient,'to_student/' + studentId,{type:'JOIN_ACK',state:raidSnapshot(),
-    solved:acceptedAnswers.has(studentId + ':' + currentProblemId()),fighter:gameState.isRaidMode ? hostFighter(studentId) : null,
+  const problemId=gameState.isRaidMode ? studentRaidProblemId(getStudentRaidIndex(studentId)) : currentProblemId();
+  sendClassroomMessage(mqttHostClient,'to_student/' + studentId,{type:'JOIN_ACK',state:raidSnapshot(studentId),
+    solved:acceptedAnswers.has(studentId + ':' + problemId),fighter:gameState.isRaidMode ? hostFighter(studentId) : null,
     answerResults:requestIds.map(id=>answerResults.get(studentId + ':' + id)).filter(Boolean)});
 }
 handleHostIncomingMessage = function (data) {
@@ -532,22 +595,25 @@ beginRaidSession = function () {
   raidSessionId = globalThis.crypto?.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2);
   const participants = [...connectedStudents.values()].filter(s => s.caught?.length).length;
   const boss = RAID_BOSSES[gameState.currentRaidBossIndex];
-  boss.phases = variedBattleQuizzes().map(quiz => {
-    return {id:quiz.id,question:quiz.stem,formula:'풀이 과정을 고르세요',choices:quiz.choices,correct:quiz.correct,explanation:quiz.explanation};
-  });
+  boss.phases = variedBattleQuizzes().map(normalizeRaidQuiz);
+  raidProblemDeck = [...boss.phases];
   boss.maxHp = Math.max(100,participants * 25) * boss.phases.length;
   raidHp = boss.maxHp; raidFinished = false;
-  acceptedAnswers.clear(); raidFighters.clear();
+  acceptedAnswers.clear(); answerResults.clear(); raidFighters.clear(); studentRaidProgress.clear();
 };
-raidSnapshot = function () {
+raidSnapshot = function (studentId = '') {
   const state=adventureBase.raidSnapshot();
-  if(state.type==='RAID_START'){const phase=RAID_BOSSES[gameState.currentRaidBossIndex].phases[gameState.currentRaidPhase];state.choices=[...phase.choices];state.questionId=phase.id;}
+  if(state.type==='RAID_START'){
+    const index=studentId ? getStudentRaidIndex(studentId) : 0;
+    Object.assign(state, buildRaidProblemPayload(index));
+  }
   return state;
 };
 loadCurrentRaidBattle = function () {
   adventureBase.raidLoad();
   const phase=RAID_BOSSES[gameState.currentRaidBossIndex].phases[gameState.currentRaidPhase];
-  document.getElementById('quizDifficultyTag').textContent='🧠 풀이 과정과 오류 찾기';
+  document.getElementById('battleStageName').textContent='전설의 레이드 배틀 · 개별 풀이 진행 중';
+  document.getElementById('quizDifficultyTag').textContent='🧠 개별 도전 보스 레이드 · 각자 풀고 합동 공격';
   document.getElementById('quizQuestionText').textContent=phase.question;
   document.getElementById('quizFormulaBox').innerHTML=phase.choices.map((choice,index)=>'<div class="teacher-reason-choice">'+(index+1)+'. '+escapeClassroomText(choice)+'</div>').join('');
   document.getElementById('answerInputsContainer').style.display='none';
@@ -591,44 +657,44 @@ handleStudentAnswerSubmit = function (data) {
   if (typeof data.requestId !== 'string' || data.requestId.length > 100) return;
   const cacheKey = data.studentId + ':' + data.requestId;
   if (answerResults.has(cacheKey)) { sendClassroomMessage(mqttHostClient,'to_student/' + data.studentId,answerResults.get(cacheKey)); return; }
-  const key = data.studentId + ':' + currentProblemId();
-  const active = gameState.isRaidMode && !raidFinished && data.problemId === currentProblemId();
+  const studentIndex = getStudentRaidIndex(data.studentId);
+  const expectedProblemId = studentRaidProblemId(studentIndex);
+  const key = data.studentId + ':' + expectedProblemId;
+  const active = gameState.isRaidMode && !raidFinished && data.problemId === expectedProblemId;
   const duplicate = acceptedAnswers.has(key);
   const student = connectedStudents.get(data.studentId), fighter = hostFighter(data.studentId);
   const support = student && !student.caught?.length && data.pokemonId === 0;
   const eligible = support || fighter && fighter.pokemonId === data.pokemonId && fighter.hp > 0;
   const boss = RAID_BOSSES[gameState.currentRaidBossIndex];
-  const phase = boss.phases[gameState.currentRaidPhase];
+  const phase = getRaidProblem(studentIndex);
   const value = String(data.answer ?? '').trim();
   const correct = !!(active && !duplicate && eligible && value === String(phase.correct));
   const multiplier = fighter ? effectiveness(fighter.type,boss.bossId) : 1;
   const damage = correct ? support ? 10 : Math.round(fighter.damage * multiplier) : 0;
   const counter = active && !duplicate && eligible && !support && !correct ? Math.min(12,fighter.hp) : 0;
   if (counter) fighter.hp -= counter;
+  let nextProblem = null;
+  if (correct) {
+    acceptedAnswers.add(key);
+    const nextIndex = studentIndex + 1;
+    studentRaidProgress.set(data.studentId, nextIndex);
+    nextProblem = buildRaidProblemPayload(nextIndex);
+  }
   const result = {type:'RESULT',requestId:data.requestId,problemId:data.problemId,isCorrect:correct,isWrongAnswer:!!(active&&!duplicate&&eligible&&!correct),earnedXP:correct ? 100 : 0,
     raidId:raidSessionId,question:active ? phase.question : '',answerText:active ? phase.choices[phase.correct] : '',
-    pokemonId:data.pokemonId,damage,move:support?'팀 응원':fighter?.move,multiplier,fighter:fighter ? {...fighter} : null,
-    message:!active ? '문제가 바뀌었거나 레이드가 끝났습니다.' : duplicate ? '이미 풀이를 제출했어요. 다음 문제를 기다리세요.' : !eligible ? '출전 포켓몬의 체력을 확인해주세요.' : counter ? '보스의 반격! HP −' + counter + (fighter.hp === 0 ? ' · 응원받고 회복하거나 포켓몬을 교체하세요.' : ' · 풀이 이유를 다시 살펴보세요.') : '',
+    pokemonId:data.pokemonId,damage,move:support?'팀 응원':fighter?.move,multiplier,fighter:fighter ? {...fighter} : null,nextProblem,
+    message:!active ? '문제가 바뀌었거나 레이드가 끝났습니다.' : duplicate ? '이미 풀이를 제출했어요. 다음 문제를 풀어 주세요.' : !eligible ? '출전 포켓몬의 체력을 확인해주세요.' : counter ? '보스의 반격! HP −' + counter + (fighter.hp === 0 ? ' · 응원받고 회복하거나 포켓몬을 교체하세요.' : ' · 풀이 이유를 다시 살펴보세요.') : '',
     explanation:active ? phase.explanation : '',correctChoice:active ? phase.correct : -1};
   if((correct||result.isWrongAnswer)&&typeof recordHostLearning==='function')recordHostLearning(data.studentId,phase,Number(value),correct,'raid',data.requestId,data.elapsedMs);
   answerResults.set(cacheKey,result);
   if (answerResults.size > 3000) answerResults.delete(answerResults.keys().next().value);
-  if (correct) acceptedAnswers.add(key);
   sendClassroomMessage(mqttHostClient,'to_student/' + data.studentId,result);
   if (correct) {
     const attack = {type:'RAID_ATTACK',raidId:raidSessionId,studentId:data.studentId,name:student.name,pokemonId:support?0:fighter.pokemonId,shiny:student.shinySelected,move:support?'팀 응원':fighter.move,damage,multiplier};
     sendClassroomMessage(mqttHostClient,'broadcast',attack);
     showAttackToast((support?'🤝':'<img src="' + getPokemonArtworkUrl(fighter.pokemonId,student.shinySelected) + '" alt="" style="width:40px;height:40px;vertical-align:middle">')+' <b>' + escapeClassroomText(student.name) + '</b>의 ' + (support?'팀 응원':escapeClassroomText(fighter.name)+' · '+fighter.move) + '! −' + damage + ' HP','#67e8f9');
     sound.playCatchSuccess();
-    const before = gameState.currentRaidPhase;
     applyRaidDamage(damage);
-    // A small class can advance after every participating trainer solves the problem.
-    const participants = [...connectedStudents.entries()].filter(([,s]) => s.caught?.length && Date.now()-s.lastSeen < 20000);
-    if (!raidFinished && before === gameState.currentRaidPhase && participants.length && participants.every(([id]) => acceptedAnswers.has(id + ':' + currentProblemId()))) {
-      const floor = Math.round(boss.maxHp * (1 - (gameState.currentRaidPhase + 1) / boss.phases.length));
-      sendClassroomMessage(mqttHostClient,'broadcast',{type:'RAID_TEAM_BONUS',raidId:raidSessionId,damage:raidHp-floor});
-      applyRaidDamage(boss.maxHp / boss.phases.length);
-    }
   }
 };
 function addStudentBattleLog(message) {
@@ -647,9 +713,31 @@ function playStudentRaidHit(){
   flash.classList.remove('active');void flash.offsetWidth;flash.classList.add('active');
   setTimeout(()=>flash.classList.remove('active'),550);
 }
+function applyStudentRaidProblem(problem) {
+  if (!problem) return;
+  studentProblemId = problem.problemId;
+  studentSolved = false;
+  pendingNextRaidProblem = null;
+  currentRaidQuiz = {choices: Array.isArray(problem.choices) ? problem.choices : []};
+  raidQuizChoice = -1;
+  const answerInput = document.getElementById('studentRaidAnswerInput');
+  if (answerInput) { answerInput.value = ''; answerInput.disabled = false; }
+  document.getElementById('studentRaidFormula').textContent = problem.formula && problem.formula !== '풀이 과정을 고르세요' ? (problem.formula + ' = ?') : '어떤 풀이가 맞을까요?';
+  document.getElementById('studentRaidQuestion').textContent = problem.question;
+  document.getElementById('studentRaidPhaseTag').textContent = formatStudentRaidPhaseLabel(problem.phase, problem.phaseCount);
+  const fb = document.getElementById('studentRaidFeedback');
+  if (fb) { fb.style.display = 'none'; fb.textContent = ''; }
+  renderReasonOptions('studentRaidOptions', currentRaidQuiz, -1, 'chooseStudentRaidOption');
+  if (typeof learningTimer === 'function') learningTimer('raid', studentProblemId);
+  renderStudentPartner();
+}
+function advanceStudentRaidProblem() {
+  if (!pendingNextRaidProblem) return;
+  applyStudentRaidProblem(pendingNextRaidProblem);
+}
 handleStudentIncomingData = function (data) {
   if (!data) return;
-  if (data.type === 'RAID_TEAM_BONUS' && data.raidId === studentRaidSessionId) { addStudentBattleLog('🤝 전원 정답! 협동 보너스 −' + data.damage + ' HP · 다음 단계로!'); return; }
+  if (data.type === 'RAID_TEAM_BONUS' && data.raidId === studentRaidSessionId) return;
   if (data.type === 'RAID_ATTACK') {
     if (data.raidId !== studentRaidSessionId || !isStudentInRaid) return;
     const name = adventureCatalog.get(data.pokemonId)?.name || '팀 응원';
@@ -660,22 +748,39 @@ handleStudentIncomingData = function (data) {
     return;
   }
   if (data.type === 'JOIN_ACK') {
+    for (const result of Array.isArray(data.answerResults) ? data.answerResults : []) handleStudentIncomingData(result);
+    const holdingNext = !!(isStudentInRaid && data.state?.type === 'RAID_START' && data.state.raidId === studentRaidSessionId && studentSolved && pendingNextRaidProblem && pendingNextRaidProblem.problemId === data.state.problemId && !data.state.finished);
     adventureBase.incoming(data);
+    if (holdingNext) studentSolved = true;
     studentFighter = data.fighter || null;
     if (data.solved && pendingAnswer?.problemId===studentProblemId) pendingAnswer=null;
-    for (const result of Array.isArray(data.answerResults) ? data.answerResults : []) handleStudentIncomingData(result);
     renderStudentPartner();
+    maybeShowStudentGuide();
     return;
   }
   if (data.type === 'RAID_START') {
-    if (data.finished && rewardedRaids.has(data.raidId)) { studentClosedRaidId = data.raidId; if (isStudentInRaid) adventureBase.returnSolo(); return; }
+    if (data.finished && rewardedRaids.has(data.raidId)) { studentClosedRaidId = data.raidId; pendingNextRaidProblem = null; if (isStudentInRaid) adventureBase.returnSolo(); return; }
     if (data.raidId === studentTrainingRaidId || data.raidId === studentClosedRaidId) return;
+    if (isStudentInRaid && studentRaidSessionId === data.raidId && !data.finished) {
+      document.getElementById('studentRaidHpText').textContent = data.curHp + ' / ' + data.maxHp + ' HP';
+      document.getElementById('studentRaidHpBar').style.width = (data.curHp / data.maxHp * 100) + '%';
+      if (studentSolved && pendingNextRaidProblem?.problemId === data.problemId) {
+        pendingNextRaidProblem = {problemId:data.problemId,phase:data.phase,phaseCount:data.phaseCount,questionId:data.questionId,formula:data.formula,question:data.question,choices:Array.isArray(data.choices)?data.choices:[]};
+      }
+      renderStudentCollection();
+      return;
+    }
+    const wasInRaid = isStudentInRaid;
     if (studentRaidSessionId !== data.raidId) { studentFighter = null; adventureBattleLog = []; addStudentBattleLog('내 파트너와 함께 출전!'); }
     const firstRaid=studentRaidSessionId!==data.raidId;
     const previous=studentProblemId;
     if (previous!==data.problemId && pendingAnswer?.problemId!==data.problemId) pendingAnswer=null;
+    pendingNextRaidProblem = null;
     adventureBase.incoming(data);
-    if(previous!==data.problemId || !currentRaidQuiz){
+    if (!data.finished) {
+      document.getElementById('studentRaidPhaseTag').textContent = formatStudentRaidPhaseLabel(data.phase, data.phaseCount);
+    }
+    if(!wasInRaid || previous!==data.problemId || !currentRaidQuiz){
       currentRaidQuiz={choices:Array.isArray(data.choices)?data.choices:[]}; raidQuizChoice=-1;
       const answerInput=document.getElementById('studentRaidAnswerInput');
       answerInput.value=''; answerInput.disabled=false;
@@ -700,23 +805,22 @@ handleStudentIncomingData = function (data) {
         activeStudentProfile.raidQualified=activeStudentProfile.raidQualified.slice(-100);
       }
       if (data.problemId === studentProblemId && data.fighter?.pokemonId === selectedStudentPokemon) studentFighter = data.fighter;
-      if (data.isCorrect && data.problemId === studentProblemId) document.getElementById('studentRaidFeedback').textContent = '✨ ' + (data.move || '공격') + '! 보스에게 ' + data.damage + ' 대미지 · +100 XP';
-      else if (data.fighter && data.problemId === studentProblemId) animateBattleSprite('studentPartnerImg','hit');
-      if(data.problemId===studentProblemId && data.explanation){
-        const feedback=document.getElementById('studentRaidFeedback');
-        feedback.textContent += ' '+data.explanation;
-        if(!data.isCorrect){
-          raidQuizChoice=-1;
-          document.getElementById('studentRaidAnswerInput').value='';
-          renderReasonOptions('studentRaidOptions',currentRaidQuiz,-1,'chooseStudentRaidOption');
-        }else{
-          document.getElementById('studentRaidAnswerInput').disabled=true;
-          renderReasonOptions('studentRaidOptions',currentRaidQuiz,Number(data.correctChoice),'chooseStudentRaidOption',true);
+      if (data.problemId === studentProblemId) {
+        const feedback = document.getElementById('studentRaidFeedback');
+        if (data.isCorrect) {
+          pendingNextRaidProblem = data.nextProblem || null;
+          feedback.textContent = '✨ ' + (data.move || '공격') + '! 보스에게 ' + data.damage + ' 대미지 · +100 XP' + (data.explanation ? ' ' + data.explanation : '');
+          document.getElementById('studentRaidAnswerInput').disabled = true;
+          renderReasonOptions('studentRaidOptions', currentRaidQuiz, Number(data.correctChoice), 'chooseStudentRaidOption', true);
           document.getElementById('studentRaidOptions').children?.[Number(data.correctChoice)]?.classList.add('correct');
+        } else {
+          if (data.fighter) animateBattleSprite('studentPartnerImg','hit');
+          if (data.explanation) feedback.textContent += ' ' + data.explanation;
+          raidQuizChoice = -1;
+          document.getElementById('studentRaidAnswerInput').value = '';
+          renderReasonOptions('studentRaidOptions', currentRaidQuiz, -1, 'chooseStudentRaidOption');
+          if (data.isWrongAnswer) feedback.textContent += loseRandomStudentPokemon();
         }
-      }
-      if (data.isWrongAnswer && data.problemId===studentProblemId) {
-        document.getElementById('studentRaidFeedback').textContent += loseRandomStudentPokemon();
       }
       saveStudentProfile(); renderStudentCollection();
     }
@@ -724,6 +828,7 @@ handleStudentIncomingData = function (data) {
   }
   if (data.type === 'RAID_VICTORY') {
     const first = data.raidId === studentRaidSessionId && !rewardedRaids.has(data.raidId);
+    pendingNextRaidProblem = null;
     adventureBase.incoming(data);
     if (first && activeStudentProfile) {
       activeStudentProfile.raidWins++;
@@ -734,9 +839,13 @@ handleStudentIncomingData = function (data) {
     }
     return;
   }
+  if (data.type === 'RAID_END') {
+    pendingNextRaidProblem = null;
+  }
   adventureBase.incoming(data);
 };
 sendStudentRaidAnswer = function () {
+  if (studentSolved && pendingNextRaidProblem) { advanceStudentRaidProblem(); return; }
   if (studentCaughtList.length && !studentCaughtList.includes(selectedStudentPokemon)) { alert('잡은 포켓몬을 선택해주세요!'); return; }
   if (studentFighter?.pokemonId === selectedStudentPokemon && studentFighter.hp <= 0) { alert('응원을 받고 회복하거나 다른 포켓몬으로 교체해주세요.'); return; }
   if (!studentReady || Date.now()-lastTeacherAck>15000 || !mqttStudentClient?.isConnected()) { alert('선생님 연결을 확인해주세요.'); return; }
@@ -772,7 +881,9 @@ function setStudentRaidAnswerInput(value) {
 }
 returnToStudentSoloGame = function () {
   if (rewardedRaids.has(studentRaidSessionId)) studentClosedRaidId = studentRaidSessionId;
+  pendingNextRaidProblem = null;
   adventureBase.returnSolo(); saveStudentProfile();
+  maybeShowStudentGuide();
 };
 
 sendStudentSoloAnswer = function () {
@@ -811,12 +922,13 @@ sendStudentSoloAnswer = function () {
     saveStudentProfile(); updateStudentHeaderStats(); sendStudentPresence();
     if(steps>=2&&studentTrainingRaidId&&studentReady){reward+=' 레이드 문제로 돌아갑니다.';returnToPendingRaid();}
   }else { sound.playError(); }
-  fb.textContent=(correct?'✓ 이해했어요! +30 XP.':'다시 생각해 봐요.')+' '+currentSoloQuiz.explanation+reward;
+  const wrongPenaltyNotice = correct ? '' : (typeof learningReviewMode !== 'undefined' && learningReviewMode ? ' 다시 도전해서 오답 복습을 완료해 보세요!' : ' ⏰ 1시간 안에 [오답 복습]에서 다시 맞히지 않으면 포켓몬이 사라져요!');
+  fb.textContent=(correct?'✓ 이해했어요! +30 XP.':'다시 생각해 봐요.')+' '+currentSoloQuiz.explanation+reward+wrongPenaltyNotice;
   soloCaptureBusy=true;
   renderReasonOptions('studentSoloOptions',currentSoloQuiz,soloQuizChoice,'chooseStudentSoloOption',true);
-  if(currentSoloQuiz.kind!=='guided') [...(document.getElementById('studentSoloOptions').children||[])].forEach((button,index)=>button.classList.add(index===currentSoloQuiz.correct?'correct':index===soloQuizChoice?'incorrect':''));
+  if(currentSoloQuiz.kind!=='guided') [...(document.getElementById('studentSoloOptions').children||[])].forEach((button,index)=>{const cls=index===currentSoloQuiz.correct?'correct':index===soloQuizChoice?'incorrect':'';if(cls)button.classList.add(cls);});
   document.getElementById('studentSoloSubmit').textContent='다음 생각 문제 →';
-  document.getElementById('studentTrainingProgress').textContent='정답 2개마다 포획 · 같은 포켓몬 중복 2마리로 강화 · 오답 뒤에도 새 문제에 도전하세요';
+  document.getElementById('studentTrainingProgress').textContent='정답 2개마다 포획 · 같은 포켓몬 중복 2마리로 강화 · 오답 시 1시간 안에 [오답 복습]을 완료하세요';
 };
 // Keep audio and the keyboard shortcut working after removing the toolbar buttons.
 toggleAudio = function () { sound.sfxMuted = !sound.sfxMuted; };
@@ -826,7 +938,8 @@ toggleVoice = function () { voice.enabled = !voice.enabled; };
 window.addEventListener('keydown',event=>{
   if(event.target?.classList?.contains('practice-input')){if(event.key==='Enter'){event.preventDefault();event.stopImmediatePropagation();if(new URLSearchParams(location.search).get('role')==='student')sendStudentSoloAnswer();else checkTeacherSoloOption();}return;}
   if(new URLSearchParams(location.search).get('role')!=='student' || !studentReady || event.target?.closest?.('input, textarea, [contenteditable=true]'))return;
-  if(!document.getElementById('studentMemoOverlay').hidden){if(event.key==='Escape'){event.preventDefault();event.stopImmediatePropagation();closeStudentMemo();}return;}
+  if(document.getElementById('studentGuideModal')?.hidden===false){if(event.key==='Escape'||event.key==='Enter'){event.preventDefault();event.stopImmediatePropagation();closeStudentGuide();}return;}
+  if(document.getElementById('studentMemoOverlay')?.hidden===false){if(event.key==='Escape'){event.preventDefault();event.stopImmediatePropagation();closeStudentMemo();}return;}
   if(event.key.toLowerCase()==='n'){event.preventDefault();event.stopImmediatePropagation();openStudentMemo();return;}
   if(/^[1-4]$/.test(event.key)){
     event.preventDefault();event.stopImmediatePropagation();
@@ -1132,6 +1245,51 @@ let studentMemoStrokes=[];
 let studentMemoCurrent=null;
 let studentMemoTool='pen';
 let studentMemoInitialized=false;
+let studentMemoPos=null;
+let studentMemoDrag=null;
+let studentMemoExpanded=false;
+function clampStudentMemoPosition(left,top){
+  const dialog=document.getElementById('studentMemoDialog');
+  const rect=dialog?.getBoundingClientRect?.()||{width:560,height:480};
+  const width=rect.width||560;
+  const minVisible=Math.min(180,Math.max(80,width*0.35));
+  return {
+    left:Math.round(Math.max(minVisible-width,Math.min(window.innerWidth-minVisible,left))),
+    top:Math.round(Math.max(8,Math.min(Math.max(8,window.innerHeight-64),top)))
+  };
+}
+function applyStudentMemoPosition(left,top){
+  const dialog=document.getElementById('studentMemoDialog');
+  if(!dialog)return;
+  const clamped=clampStudentMemoPosition(left,top);
+  studentMemoPos=clamped;
+  dialog.style.left=clamped.left+'px';
+  dialog.style.top=clamped.top+'px';
+  dialog.style.bottom='auto';
+}
+function resetStudentMemoPosition(){
+  const dialog=document.getElementById('studentMemoDialog');
+  studentMemoPos=null;
+  if(!dialog)return;
+  dialog.style.left='';
+  dialog.style.top='';
+  dialog.style.bottom='';
+}
+function toggleStudentMemoSize(){
+  const dialog=document.getElementById('studentMemoDialog');
+  const btn=document.getElementById('studentMemoSizeBtn');
+  studentMemoExpanded=!studentMemoExpanded;
+  if(dialog){
+    if(studentMemoExpanded)dialog.classList.add('expanded');
+    else dialog.classList.remove('expanded');
+  }
+  if(btn){
+    btn.setAttribute('aria-pressed',String(studentMemoExpanded));
+    btn.textContent=studentMemoExpanded?'🗗 기본 크기':'⛶ 더 크게';
+  }
+  if(studentMemoPos)applyStudentMemoPosition(studentMemoPos.left,studentMemoPos.top);
+  requestAnimationFrame(studentMemoResize);
+}
 function studentMemoResize(){
   const canvas=document.getElementById('studentMemoCanvas');
   const rect=canvas.getBoundingClientRect();
@@ -1167,11 +1325,41 @@ function initStudentMemo(){
   if(studentMemoInitialized)return;
   studentMemoInitialized=true;
   const canvas=document.getElementById('studentMemoCanvas');
-  canvas.addEventListener('pointerdown',event=>{event.preventDefault();canvas.setPointerCapture(event.pointerId);studentMemoCurrent={tool:studentMemoTool,points:[studentMemoPoint(event)]};studentMemoDraw();});
+  canvas.addEventListener('pointerdown',event=>{event.preventDefault();canvas.setPointerCapture?.(event.pointerId);studentMemoCurrent={tool:studentMemoTool,points:[studentMemoPoint(event)]};studentMemoDraw();});
   canvas.addEventListener('pointermove',event=>{if(!studentMemoCurrent)return;event.preventDefault();studentMemoCurrent.points.push(studentMemoPoint(event));studentMemoDraw();});
   const finish=()=>{if(studentMemoCurrent){studentMemoStrokes.push(studentMemoCurrent);studentMemoCurrent=null;}};
   canvas.addEventListener('pointerup',finish);canvas.addEventListener('pointercancel',finish);
-  window.addEventListener('resize',()=>{if(!document.getElementById('studentMemoOverlay').hidden)studentMemoResize();});
+  const handle=document.getElementById('studentMemoDragHandle');
+  const dialog=document.getElementById('studentMemoDialog');
+  if(handle&&dialog){
+    handle.addEventListener('pointerdown',event=>{
+      if(event.target?.closest?.('button'))return;
+      event.preventDefault();
+      const rect=dialog.getBoundingClientRect();
+      studentMemoDrag={pointerId:event.pointerId,offsetX:event.clientX-rect.left,offsetY:event.clientY-rect.top};
+      dialog.classList.add('dragging');
+      handle.setPointerCapture?.(event.pointerId);
+    });
+    handle.addEventListener('pointermove',event=>{
+      if(!studentMemoDrag||event.pointerId!==studentMemoDrag.pointerId)return;
+      event.preventDefault();
+      applyStudentMemoPosition(event.clientX-studentMemoDrag.offsetX,event.clientY-studentMemoDrag.offsetY);
+    });
+    const finishDrag=event=>{
+      if(!studentMemoDrag||(event.pointerId!==undefined&&event.pointerId!==studentMemoDrag.pointerId))return;
+      studentMemoDrag=null;
+      dialog.classList.remove('dragging');
+      try{handle.releasePointerCapture?.(event.pointerId);}catch(_){}
+    };
+    handle.addEventListener('pointerup',finishDrag);
+    handle.addEventListener('pointercancel',finishDrag);
+    handle.addEventListener('dblclick',event=>{
+      if(event.target?.closest?.('button'))return;
+      resetStudentMemoPosition();
+      requestAnimationFrame(studentMemoResize);
+    });
+  }
+  window.addEventListener('resize',()=>{if(document.getElementById('studentMemoOverlay')?.hidden===false){if(studentMemoPos)applyStudentMemoPosition(studentMemoPos.left,studentMemoPos.top);studentMemoResize();}});
 }
 function openStudentMemo(){
   const quiz=studentPvpMatch&&studentPvpRound?.stem?studentPvpRound:isStudentInRaid?currentRaidQuiz:currentSoloQuiz;
@@ -1179,7 +1367,9 @@ function openStudentMemo(){
   const choices=quiz?.kind!=='guided'&&Array.isArray(quiz?.choices)?quiz.choices.map((choice,index)=>(index+1)+'. '+choice).join('\n'):'';
   document.getElementById('studentMemoProblem').textContent=[stem,choices].filter(Boolean).join('\n')||'모눈에 세로셈과 소수점 위치를 적어 보세요.';
   document.getElementById('studentMemoOverlay').hidden=false;
-  initStudentMemo();requestAnimationFrame(studentMemoResize);
+  initStudentMemo();
+  if(studentMemoPos)applyStudentMemoPosition(studentMemoPos.left,studentMemoPos.top);
+  requestAnimationFrame(studentMemoResize);
 }
 function closeStudentMemo(){document.getElementById('studentMemoOverlay').hidden=true;}
 function setStudentMemoTool(tool){

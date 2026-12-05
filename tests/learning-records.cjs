@@ -13,4 +13,32 @@ const reloaded=context('http://localhost/index.html',teacher.memory);assert.equa
 const pvpStudent=students[1].run('myStudentId');teacher.run('recordHostLearning('+JSON.stringify(pvpStudent)+','+quiz+',1,false,"pvp","test-pvp",2000)');flush();assert.equal(students[1].run('activeStudentProfile.learningWrong.length'),1);teacher.run('recordHostLearning('+JSON.stringify(pvpStudent)+','+quiz+',0,true,"raid","test-raid",1000)');flush();assert.equal(students[1].run('activeStudentProfile.learningWrong.length'),0);
 const offline=students[0];offline.run('studentReady=false;recordSoloLearning('+wrong+',false,1)');assert.equal(offline.run('activeStudentProfile.learningPending.length'),1);offline.run('studentReady=true;flushLearningPending()');flush();assert.equal(offline.run('activeStudentProfile.learningPending.length'),0);
 const before=teacher.run('learningRecords.length');teacher.run('handleHostIncomingMessage({type:"LEARNING_EVENT",studentId:"unknown",record:learningRecords[0]})');assert.equal(teacher.run('learningRecords.length'),before);
-console.log('PASS: two students, 50% summary, duplicate protection, local reload, offline retry, CSV BOM/escaping, wrong review and identical XP rewards, raid/PVP outcomes');
+// 1-hour solo wrong-review deadline, guided quiz review, and single penalty enforcement
+const penaltyStudent=students[0];
+penaltyStudent.run('activeStudentProfile.learningWrong=[];learningReviewMode=false;studentCaughtList=[25,19];selectedStudentPokemon=25;saveStudentProfile();updateStudentHeaderStats()');
+const guidedQuiz=penaltyStudent.run('JSON.stringify({...GUIDED_QUIZZES[1][0],methodIndex:0})');
+penaltyStudent.run('recordSoloLearning('+guidedQuiz+',false,"")');
+assert.equal(penaltyStudent.run('activeStudentProfile.learningWrong.length'),1,'guided solo miss enters wrong review');
+const deadlineAt=penaltyStudent.run('activeStudentProfile.learningWrong[0].deadlineAt');
+assert.ok(deadlineAt>Date.now()+50*60*1000,'solo wrong answer sets 1-hour review deadline');
+assert.match(penaltyStudent.el('studentReviewButton').textContent,/남음/);
+// Solving before deadline removes the wrong item without losing any Pokemon
+penaltyStudent.run('toggleLearningReview();if(currentSoloQuiz.id===GUIDED_QUIZZES[1][0].id)recordSoloLearning(currentSoloQuiz,true,"ok")');
+assert.equal(penaltyStudent.run('activeStudentProfile.learningWrong.length'),0);
+assert.equal(penaltyStudent.run('studentCaughtList.length'),2,'completing wrong review in time keeps all Pokemon');
+// Failing to complete wrong review within 1 hour removes exactly 1 Pokemon and does not repeat
+penaltyStudent.run('learningReviewMode=false;recordSoloLearning('+quiz+',false,1)');
+const expiredAt=penaltyStudent.run('activeStudentProfile.learningWrong[0].deadlineAt');
+penaltyStudent.run('checkExpiredWrongReviews('+(expiredAt-1000)+')');
+assert.equal(penaltyStudent.run('studentCaughtList.length'),2,'before 1 hour elapses no Pokemon is lost');
+penaltyStudent.run('checkExpiredWrongReviews('+(expiredAt+1000)+')');
+assert.equal(penaltyStudent.run('studentCaughtList.length'),1,'missing 1-hour review deadline removes 1 Pokemon');
+assert.equal(penaltyStudent.el('studentReviewPenaltyBanner').hidden,false);
+assert.match(penaltyStudent.el('studentReviewPenaltyText').textContent,/1시간/);
+penaltyStudent.run('checkExpiredWrongReviews('+(expiredAt+5000)+')');
+assert.equal(penaltyStudent.run('studentCaughtList.length'),1,'expired wrong item does not penalize twice');
+// Raid/PvP misses remain reviewable without adding a solo 1-hour timeout penalty
+teacher.run('recordHostLearning('+JSON.stringify(pvpStudent)+','+quiz+',1,false,"raid","test-raid-miss",1000)');flush();
+assert.equal(students[1].run('activeStudentProfile.learningWrong.length'),1);
+assert.equal(students[1].run('activeStudentProfile.learningWrong[0].deadlineAt'),null,'raid miss does not trigger solo 1-hour removal');
+console.log('PASS: two students, 50% summary, duplicate protection, local reload, offline retry, CSV BOM/escaping, wrong review and identical XP rewards, raid/PVP outcomes, 1-hour wrong review penalty');
