@@ -1,3 +1,4 @@
+const {listenSafe}=require('./listen-safe.cjs');
 const assert=require('node:assert/strict');
 const path=require('node:path');
 const os=require('node:os');
@@ -6,7 +7,7 @@ const {createServer}=require('../server.cjs');
 
 (async()=>{
   const server=createServer();
-  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  await listenSafe(server);
   const browser=await chromium.launch({headless:true,channel:'msedge'});
   try {
     for(const width of [390,768,1024]) {

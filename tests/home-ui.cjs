@@ -1,8 +1,9 @@
+const {listenSafe}=require('./listen-safe.cjs');
 const assert=require('node:assert/strict'),path=require('node:path'),os=require('node:os');
 const {chromium}=require(path.join(os.homedir(),'.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright'));
 const {createServer}=require('../server.cjs');
 (async()=>{
- const server=createServer();await new Promise(r=>server.listen(0,'127.0.0.1',r));const base='http://127.0.0.1:'+server.address().port;
+ const server=createServer();await listenSafe(server);const base='http://127.0.0.1:'+server.address().port;
  const browser=await chromium.launch({headless:true,channel:'msedge'});
  try{for(const [width,height] of [[1280,900],[800,1280],[390,844]]){
   const page=await browser.newPage({viewport:{width,height},hasTouch:true}),errors=[];page.on('pageerror',e=>errors.push(e.message));

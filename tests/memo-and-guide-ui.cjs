@@ -1,3 +1,4 @@
+const {listenSafe}=require('./listen-safe.cjs');
 const assert=require('node:assert/strict');
 const path=require('node:path');
 const os=require('node:os');
@@ -6,7 +7,7 @@ const {createServer}=require('../server.cjs');
 
 (async()=>{
   const server=createServer();
-  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  await listenSafe(server);
   const base='http://127.0.0.1:'+server.address().port;
   const browser=await chromium.launch({headless:true,channel:'msedge'});
   try {
@@ -45,7 +46,68 @@ const {createServer}=require('../server.cjs');
       await page.getByRole('button',{name:'안내장 닫기'}).click();
       assert.equal(await page.locator('#studentGuideModal').isVisible(),false);
 
-      // Solo wrong answer -> 1-hour countdown + expiration removes 1 Pokemon
+      // Titled stage tabs (e.g. Math 6-2 Unit 6) wrap cleanly without clipping or overlapping
+      const stageTabsCheck=await page.evaluate(()=>{
+        const unit6=readCourses().find(c=>c.id==='math-6-2-6');
+        applyClassroomCourse(unit6);
+        renderStudentStageTabs();
+        renderStudentSoloGame();
+        const tabsEl=document.getElementById('studentStageTabs');
+        const tabsBox=tabsEl.getBoundingClientRect();
+        const btns=[...tabsEl.querySelectorAll('.student-stage-tab')];
+        const boxes=btns.map(b=>{
+          const r=b.getBoundingClientRect();
+          return {
+            text:b.textContent,
+            scrollWidth:b.scrollWidth,
+            clientWidth:b.clientWidth,
+            x:r.x,y:r.y,right:r.right,bottom:r.bottom,width:r.width,height:r.height
+          };
+        });
+        const isTitled=tabsEl.classList.contains('is-titled');
+        const pageOverflow=document.documentElement.scrollWidth>innerWidth;
+        applyClassroomCourse(readCourses()[0]);
+        renderStudentStageTabs();
+        renderStudentSoloGame();
+        const restoredTitled=tabsEl.classList.contains('is-titled');
+        return {isTitled,restoredTitled,pageOverflow,tabsBox:{x:tabsBox.x,right:tabsBox.right},boxes};
+      });
+      assert.equal(stageTabsCheck.isTitled,true,'titled course adds .is-titled to #studentStageTabs');
+      assert.equal(stageTabsCheck.restoredTitled,false,'native math course removes .is-titled');
+      assert.equal(stageTabsCheck.pageOverflow,false,'no horizontal page overflow on titled stage tabs');
+      assert.equal(stageTabsCheck.boxes.length,6,'6 stage tab buttons rendered');
+      for(const b of stageTabsCheck.boxes){
+        assert.ok(b.scrollWidth<=b.clientWidth+1,'stage tab text does not overflow its button: '+JSON.stringify(b));
+        assert.ok(b.x>=stageTabsCheck.tabsBox.x-1 && b.right<=stageTabsCheck.tabsBox.right+1,'stage tab fits inside #studentStageTabs: '+JSON.stringify({tab:b,container:stageTabsCheck.tabsBox}));
+      }
+      for(let i=0;i<stageTabsCheck.boxes.length;i++){
+        for(let j=i+1;j<stageTabsCheck.boxes.length;j++){
+          const a=stageTabsCheck.boxes[i], b=stageTabsCheck.boxes[j];
+          const overlap=a.x<b.right-1 && a.right>b.x+1 && a.y<b.bottom-1 && a.bottom>b.y+1;
+          assert.equal(overlap,false,'stage tabs do not overlap: '+JSON.stringify({a,b}));
+        }
+      }
+
+      // Wrong-answer notebook tab sits in header left of memo button & opens separate review modal
+      const headerAudit=await page.evaluate(()=>{
+        const header=document.querySelector('.student-app-header');
+        const solo=document.getElementById('studentSoloBox');
+        const reviewBtn=document.getElementById('studentReviewButton');
+        const memoBtn=document.querySelector('.student-memo-button');
+        return {
+          inHeader:!!(header&&header.contains(reviewBtn)),
+          inSolo:!!(solo&&solo.contains(reviewBtn)),
+          adjacentBeforeMemo:!!(reviewBtn&&reviewBtn.nextElementSibling===memoBtn),
+          reviewBox:reviewBtn.getBoundingClientRect(),
+          memoBox:memoBtn.getBoundingClientRect()
+        };
+      });
+      assert.equal(headerAudit.inHeader,true,'#studentReviewButton sits inside .student-app-header');
+      assert.equal(headerAudit.inSolo,false,'#studentReviewButton removed from #studentSoloBox');
+      assert.equal(headerAudit.adjacentBeforeMemo,true,'#studentReviewButton sits directly to the left of .student-memo-button');
+      if(width>=1280) assert.ok(headerAudit.reviewBox.x+headerAudit.reviewBox.width<=headerAudit.memoBox.x+1,'desktop review tab positioned left of memo button');
+
+      // Solo wrong answer -> 1-hour countdown in header tab + separate notebook modal -> expiration removes 1 Pokemon
       await page.evaluate(()=>{
         currentSoloQuiz={id:'ui-penalty-q1',stem:'테스트 오답 문제',choices:['가','나','다','라'],correct:0,explanation:'테스트 해설'};
         renderStudentSoloGame();
@@ -55,6 +117,23 @@ const {createServer}=require('../server.cjs');
       assert.match(await page.locator('#studentSoloFeedback').textContent(),/1시간/);
       assert.match(await page.locator('#studentReviewButton').textContent(),/남음/);
       assert.match(await page.locator('#studentReviewStatus').textContent(),/사라져요/);
+      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,'no horizontal overflow with header countdown tab');
+
+      await page.locator('#studentReviewButton').click();
+      assert.equal(await page.locator('#studentReviewModal').isVisible(),true,'separate wrong-answer notebook modal opens from header tab');
+      const modalText=await page.locator('#studentReviewList').textContent();
+      assert.match(modalText,/테스트 오답 문제/);
+      assert.match(modalText,/남음/);
+      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,'no horizontal overflow with notebook modal open');
+
+      await page.locator('#studentReviewList .student-review-solve-btn').first().click();
+      assert.equal(await page.locator('#studentReviewModal').isVisible(),false,'notebook modal closes when starting review');
+      assert.equal(await page.evaluate(()=>learningReviewMode),true,'learningReviewMode enabled from notebook modal');
+      assert.equal(await page.locator('#studentReviewModeBanner').isVisible(),true,'review mode banner shown in answer panel');
+
+      await page.locator('#studentReviewModeBanner button').click();
+      assert.equal(await page.evaluate(()=>learningReviewMode),false,'returns to normal study mode');
+      assert.equal(await page.locator('#studentReviewModeBanner').isVisible(),false,'review mode banner hidden after exiting');
 
       await page.evaluate(()=>{
         activeStudentProfile.learningWrong[0].deadlineAt=Date.now()-1000;
@@ -65,6 +144,8 @@ const {createServer}=require('../server.cjs');
       assert.match(await page.locator('#studentReviewPenaltyText').textContent(),/사라졌어요/);
 
       // Enlarged & draggable student memo
+      assert.equal(await page.locator('#studentSoloBallBar').isVisible(),true);
+      assert.match(await page.locator('#studentSoloBallBar').textContent(),/슈퍼볼 0개/);
       await page.getByRole('button',{name:/학습 메모장/}).click();
       assert.equal(await page.locator('#studentMemoOverlay').isVisible(),true);
       const initialBox=await page.locator('#studentMemoDialog').boundingBox();
@@ -98,6 +179,24 @@ const {createServer}=require('../server.cjs');
       assert.ok(await page.evaluate(()=>studentMemoStrokes.length>=1),'can draw on memo after dragging');
 
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,'no horizontal overflow after memo');
+      assert.equal(await page.locator('#studentSoloBox').textContent().then(t=>/단축키:|Enter로 확인|키보드 1~4번/.test(t)),false,'no shortcut guide text in student solo box');
+      assert.equal(await page.locator('#studentRaidBox').textContent().then(t=>/단축키:|Enter로 확인|키보드 1~4번/.test(t)),false,'no shortcut guide text in student raid box');
+      if(width===390){
+        await page.evaluate(()=>{
+          closeStudentMemo();
+          activeStudentProfile.raidBalls={great:1,ultra:1};
+          activeStudentProfile.raidQualified.push('ui-raid-1');
+          studentRaidSessionId='ui-raid-1';
+          handleStudentIncomingData({type:'RAID_VICTORY',raidId:'ui-raid-1',bossId:150,shiny:false});
+        });
+        assert.equal(await page.locator('#studentRaidBallThrowBox').isVisible(),true);
+        assert.equal(await page.locator('#btnStudentThrowGreat').isDisabled(),false);
+        assert.equal(await page.locator('#btnStudentThrowUltra').isDisabled(),false);
+        assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,'no overflow on 390px raid victory ball chooser');
+        await page.locator('#btnStudentThrowUltra').click();
+        assert.match(await page.locator('#studentRaidCaptureResult').textContent(),/하이퍼볼로 뮤츠 포획 성공/);
+        assert.equal(await page.evaluate(()=>activeStudentProfile.raidBalls.ultra),0);
+      }
       assert.deepEqual(errors,[],'no page errors on student viewport '+width+'x'+height);
       await page.close();
       console.log(`PASS ${width}x${height}: guide letter, 1-hour wrong review penalty, larger draggable memo`);
@@ -112,6 +211,23 @@ const {createServer}=require('../server.cjs');
     await teacher.evaluate(()=>{
       showTeacherWorkspace();
       enterStage(1);
+    });
+    assert.equal(await teacher.locator('#ballSelectorWrap').isVisible(),false,'legacy normal-stage ball selector stays hidden');
+    assert.equal(await teacher.locator('.shortcut-badge').count(),0,'shortcut badge removed from teacher footer');
+    assert.equal(await teacher.locator('#viewport').textContent().then(t=>/단축키:|키보드 1~4번|Enter로 확인/.test(t)),false,'no shortcut guide text in teacher viewport');
+    await teacher.evaluate(()=>{
+      showNoticeBanner('💡','정면에서 본 직사각형의 가로는 밑면의 지름, 세로는 높이입니다. 정사각형이므로 높이는 지름인 14 × 2 = 28 cm입니다.',5500);
+    });
+    await teacher.waitForTimeout(380);
+    const fieldBox=await teacher.locator('#battleField').boundingBox();
+    const hudBox=await teacher.locator('#battleField .poke-hud').boundingBox();
+    const bannerBox=await teacher.locator('#battleNoticeBanner').boundingBox();
+    assert.ok(bannerBox && fieldBox && hudBox,'battle field, hud, and notice banner boxes exist');
+    assert.ok(bannerBox.x>=fieldBox.x && bannerBox.x+bannerBox.width<=fieldBox.x+fieldBox.width+1,'notice banner stays inside battleField: '+JSON.stringify({bannerBox,fieldBox}));
+    assert.ok(bannerBox.y>=hudBox.y+hudBox.height-2,'notice banner clears poke-hud without overlapping: '+JSON.stringify({bannerY:bannerBox.y,hudBottom:hudBox.y+hudBox.height}));
+    assert.ok(bannerBox.height>44,'long wrong-answer notice wraps onto multiple lines: '+bannerBox.height);
+    await teacher.evaluate(()=>{
+      hideNoticeBanner();
       openScratchpad();
     });
     assert.equal(await teacher.locator('#modalScratchpad').isVisible(),true);

@@ -162,8 +162,15 @@ handleStudentIncomingData=function(data){
 };
 const coursesStageTabs=renderStudentStageTabs;
 renderStudentStageTabs=function(){
-  if(classroomCourse.nativeMath){coursesStageTabs();return;}
-  document.getElementById('studentStageTabs').innerHTML=classroomCourse.sections.map(s=>'<button class="student-stage-tab '+(s.id===studentCurrentStageId?'active':'')+'" onclick="selectStudentStage('+s.id+')">'+escapeClassroomText(s.title)+'</button>').join('');
+  const container=document.getElementById('studentStageTabs');
+  if(classroomCourse.nativeMath){
+    container?.classList?.remove('is-titled');
+    coursesStageTabs();
+    return;
+  }
+  if(!container)return;
+  container.classList?.add('is-titled');
+  container.innerHTML=classroomCourse.sections.map(s=>'<button class="student-stage-tab '+(s.id===studentCurrentStageId?'active':'')+'" onclick="selectStudentStage('+s.id+')">'+escapeClassroomText(s.title)+'</button>').join('');
 };
 
 // Keep teacher map labels and evolution challenges on the selected subject too.

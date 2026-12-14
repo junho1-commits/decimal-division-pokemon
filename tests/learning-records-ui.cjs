@@ -1,6 +1,7 @@
+const {listenSafe}=require('./listen-safe.cjs');
 const assert=require('node:assert/strict'),path=require('node:path'),os=require('node:os'),fs=require('node:fs');
 const {chromium}=require(path.join(os.homedir(),'.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright')),{createServer}=require('../server.cjs');
-(async()=>{const server=createServer();await new Promise(r=>server.listen(0,'127.0.0.1',r));const base='http://127.0.0.1:'+server.address().port,browser=await chromium.launch({headless:true,channel:'msedge'});
+(async()=>{const server=createServer();await listenSafe(server);const base='http://127.0.0.1:'+server.address().port,browser=await chromium.launch({headless:true,channel:'msedge'});
 try{for(const [width,height] of [[800,1280],[1280,800],[390,844]]){const page=await browser.newPage({viewport:{width,height},acceptDownloads:true}),errors=[];page.on('pageerror',e=>errors.push(e.message));await page.route('**/*',r=>r.request().url().startsWith(base)?r.continue():r.abort());await page.goto(base);
 await page.evaluate(()=>{const quiz=classroomCourse.sections[0].quizzes[0];appendLearningRecord(makeLearningRecord(quiz,0,false,'solo','ui-one',2500,'1 홍길동'));appendLearningRecord(makeLearningRecord(quiz,1,true,'solo','ui-two',3500,'2 김학생'));});
 await page.getByRole('button',{name:'학습 기록',exact:true}).click();assert.ok((await page.locator('#learningRecordSummary').textContent()).includes('정답률 50%'));assert.equal(await page.locator('#learningStudentTable tbody tr').count(),2);assert.equal(await page.locator('#learningWeakTable tbody tr').count(),1);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);

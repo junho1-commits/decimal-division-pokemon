@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="ko">
 <head>
+<script src="teacher-gate.js?v=20261214-gate"></script>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>포켓몬 학습 모험 · 과목별 퀴즈</title>
@@ -591,28 +592,46 @@
     /* 탈출/배틀 알림 메시지 플로팅 배너 */
     #battleNoticeBanner {
       position: absolute;
-      top: 90px;
+      top: 102px;
       left: 50%;
       transform: translateX(-50%);
-      background: rgba(15, 23, 42, 0.95);
+      width: max-content;
+      max-width: calc(100% - 36px);
+      box-sizing: border-box;
+      background: rgba(15, 23, 42, 0.96);
       border: 2px solid #facc15;
       color: #ffffff;
-      padding: 10px 22px;
+      padding: 12px 18px;
       border-radius: 16px;
-      font-size: 19px;
+      font-size: 17px;
       font-weight: 800;
+      line-height: 1.45;
       display: none;
-      align-items: center;
+      align-items: flex-start;
       gap: 10px;
       z-index: 25;
       box-shadow: 0 8px 30px rgba(0,0,0,0.8);
-      white-space: nowrap;
+      white-space: normal;
+      word-break: keep-all;
+      overflow-wrap: anywhere;
+      text-align: left;
       animation: bannerSlideDown 0.3s ease;
     }
 
+    #battleNoticeBanner #bannerIcon {
+      flex-shrink: 0;
+      line-height: 1.4;
+    }
+
+    #battleNoticeBanner #bannerText {
+      flex: 1 1 auto;
+      min-width: 0;
+      text-align: left;
+    }
+
     @keyframes bannerSlideDown {
-      from { top: 60px; opacity: 0; }
-      to { top: 90px; opacity: 1; }
+      from { top: 72px; opacity: 0; }
+      to { top: 102px; opacity: 1; }
     }
 
     /* 레이드 보스 체력바 */
@@ -1813,24 +1832,30 @@
 
     /* 차시별 개별 게임 탭 및 포켓몬 카드 */
     .student-stage-tabs {
-      display: flex;
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
       gap: 6px;
-      overflow-x: auto;
       padding-bottom: 4px;
-      scrollbar-width: thin;
     }
     .student-stage-tab {
-      flex: 1;
-      min-width: 58px;
-      padding: 8px 4px;
+      min-width: 0;
+      padding: 8px 6px;
       font-size: 13px;
       font-weight: 800;
+      line-height: 1.3;
       border-radius: 10px;
       border: 1px solid rgba(255, 255, 255, 0.2);
       background: #1e293b;
       color: #94a3b8;
       cursor: pointer;
-      white-space: nowrap;
+      white-space: normal;
+      word-break: keep-all;
+      overflow-wrap: anywhere;
+      overflow: hidden;
+      text-align: center;
+      display: flex;
+      align-items: center;
+      justify-content: center;
       transition: all 0.15s;
     }
     .student-stage-tab.active {
@@ -1895,7 +1920,7 @@
   <script src="vendor/paho-mqtt-1.1.0.min.js"></script>
   <script src="vendor/qrcode-1.0.0.min.js"></script>
   <script src="assets/voice/manifest.js?v=20261205-voice"></script>
-  <link rel="stylesheet" href="adventure.css?v=20261205-updates">
+  <link rel="stylesheet" href="adventure.css?v=20261205-reviewtab">
 </head>
 <body>
 
@@ -1960,7 +1985,7 @@
 
         <div class="top-actions">
           <button type="button" class="btn-action" onclick="showTeacherHome()">📚 과목 선택</button><button type="button" class="btn-action" onclick="openLearningRecords()">📊 학습 기록</button>
-          <button class="btn-action memo-btn" onclick="openScratchpad()" id="btnScratchpad" title="펜으로 생각을 정리하는 모눈 메모장 (N)">
+          <button class="btn-action memo-btn" onclick="openScratchpad()" id="btnScratchpad" title="펜으로 생각을 정리하는 모눈 메모장">
             <span>📝</span> 학습 메모장
           </button>
 
@@ -1969,14 +1994,14 @@
           <button class="btn-action pokedex-btn" onclick="showPokedexView()">
             <span>📖</span> 도감
           </button>
-          <button class="btn-action multiplayer-btn" onclick="openMultiplayerModal()" id="btnMultiplayer" title="학생 스마트폰/크롬북 실시간 연동 (P)">
+          <button class="btn-action multiplayer-btn" onclick="openMultiplayerModal()" id="btnMultiplayer" title="학생 스마트폰/크롬북 실시간 연동">
             <span>📡</span> 실시간 학생 참여
           </button>
           <select id="raidBossChoice" aria-label="레이드 보스 선택" class="raid-boss-choice"></select>
           <button class="btn-action raid-btn" onclick="startRaidBattle()">
             <span>⚡</span> 전설 레이드
           </button>
-          <button class="btn-action" onclick="toggleFullscreen()" title="전체화면 (F)">
+          <button class="btn-action" onclick="toggleFullscreen()" title="전체화면">
             <span>⛶</span>
           </button>
         </div>
@@ -2151,8 +2176,8 @@
               <img src="" class="wild-pokemon-img" id="battlePokeImg" alt="야생 포켓몬">
             </div>
 
-            <!-- 하단 몬스터볼 선택기 (일반 배틀용) -->
-            <div class="ball-selector" id="ballSelectorWrap">
+            <!-- 하단 몬스터볼 선택기 (일반 배틀 숨김: 학생 레이드 전용으로만 사용) -->
+            <div class="ball-selector" id="ballSelectorWrap" style="display: none;">
               <span style="font-size: 15px; font-weight: 800; color: #94a3b8; margin-right: 4px;">볼 선택:</span>
               <button class="ball-btn active" id="btnBallRegular" onclick="selectBall('regular')" title="기본 포획률 약 65%">
                 <img src="https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/items/poke-ball.png" class="ball-icon" alt="몬스터볼">
@@ -2258,7 +2283,7 @@
                 <button class="btn-hint" onclick="showHintModal()">
                   <span>💡</span> 힌트
                 </button>
-                <button class="btn-action memo-btn" onclick="openScratchpad()" title="펜으로 세로셈 계산하기 (N)">
+                <button class="btn-action memo-btn" onclick="openScratchpad()" title="펜으로 세로셈 계산하기">
                   <span>📝</span> 학습 메모장 열기
                 </button>
               </div>
@@ -2308,10 +2333,6 @@
             <button class="quick-pill" onclick="enterStage(6)">6차시(남는 양)</button>
             <button class="quick-pill raid" onclick="startRaidBattle()">🔥보스 레이드</button>
           </div>
-        </div>
-
-        <div class="footer-right">
-          <span class="shortcut-badge">단축키: [F] 전체화면 | [M] BGM | [N] 학습 메모장 | [Enter] 볼 던지기 | [ESC] 지도/닫기</span>
         </div>
       </footer>
 
@@ -2461,6 +2482,7 @@
         ● 연결 대기 중
       </div>
       <button type="button" class="student-guide-button" onclick="openStudentGuide()">📜 안내장</button>
+      <button type="button" class="student-review-button" id="studentReviewButton" onclick="openStudentReviewModal()">📓 오답노트 (0)</button>
       <button type="button" class="student-memo-button" onclick="openStudentMemo()">📝 학습 메모장</button>
       <button type="button" class="student-dex-open" onclick="openStudentDex()">📖 내 도감 <span id="studentDexHeaderCount">0/52</span></button>
     </div>
@@ -2507,8 +2529,8 @@
         </div>
         <div class="student-guide-body">
           <div class="student-guide-rule urgent">
-            <strong>⏰ 1. 혼자 모험에서 틀리면 1시간 안에 [오답 복습]을 꼭 하세요!</strong>
-            <p>혼자 모험에서 문제를 틀리면 오답 노트에 담깁니다. <b>1시간 안에 [오답 복습]에서 다시 풀지 않으면</b> 내가 잡은 포켓몬 1마리가 사라져요! (오답 복습으로 다시 맞히면 포켓몬도 지키고 XP·보상도 똑같이 받아요.)</p>
+            <strong>⏰ 1. 혼자 모험에서 틀리면 1시간 안에 [📓 오답노트]에서 오답 복습을 하세요!</strong>
+            <p>혼자 모험에서 문제를 틀리면 위쪽 학습 메모장 왼쪽의 <b>[📓 오답노트]</b>에 자동으로 담깁니다. <b>1시간 안에 오답 복습으로 다시 풀지 않으면</b> 내가 잡은 포켓몬 1마리가 사라져요! (오답노트에서 다시 맞히면 포켓몬도 지키고 XP·보상도 똑같이 받아요.)</p>
           </div>
           <div class="student-guide-rule">
             <strong>⚔️ 2. 보스 레이드는 내 속도로 차근차근 풀어요</strong>
@@ -2518,10 +2540,31 @@
             <strong>📝 3. 계산 메모장을 크게 넓히고, 끌어서 옮길 수 있어요</strong>
             <p>위쪽 제목 바(✋ 끌어 이동)를 손가락이나 마우스로 잡고 움직이면 문제와 겹치지 않게 원하는 곳으로 옮길 수 있어요.</p>
           </div>
+          <div class="student-guide-rule">
+            <strong>⚾ 4. 혼자 모험 연속 정답으로 레이드 전용 볼을 모아요</strong>
+            <p>혼자 모험에서 <b>3연속 정답마다 슈퍼볼</b>, <b>5연속 정답마다 하이퍼볼</b>을 받아요! 모은 볼은 보스 레이드에서 전설의 포켓몬을 잡을 때만 쓸 수 있어요.</p>
+          </div>
         </div>
         <div class="student-guide-footer">
           <button type="button" class="btn-student-primary student-guide-confirm" onclick="closeStudentGuide()">알겠어요! 모험 출발 🚀</button>
         </div>
+      </div>
+    </div>
+
+    <div id="studentReviewModal" class="student-review-overlay" role="dialog" aria-modal="true" aria-labelledby="studentReviewModalTitle" hidden onclick="if(event.target===this) closeStudentReviewModal()">
+      <div class="student-review-dialog">
+        <div class="student-review-heading">
+          <div>
+            <h2 id="studentReviewModalTitle">📓 나의 오답노트</h2>
+            <p id="studentReviewModalSummary">틀린 문제가 차곡차곡 모여요. 나중에 별도로 꺼내서 다시 풀 수 있어요.</p>
+          </div>
+          <button type="button" class="adventure-button" onclick="closeStudentReviewModal()" aria-label="오답노트 닫기">닫기 ✕</button>
+        </div>
+        <div id="studentReviewModalActions" class="student-review-actions">
+          <button type="button" class="btn-student-primary" id="studentReviewStartBtn" onclick="startLearningReviewFromModal(0)">⚡ 오답 복습 시작하기</button>
+          <button type="button" class="adventure-button" id="studentReviewExitBtn" onclick="exitLearningReview(); closeStudentReviewModal()" hidden>↩ 일반 학습으로 돌아가기</button>
+        </div>
+        <div id="studentReviewList" class="student-review-list"></div>
       </div>
     </div>
 
@@ -2548,7 +2591,7 @@
       <p class="adventure-note">같은 기기·브라우저에서 같은 닉네임으로 들어오면 모험을 이어갑니다. 기록은 이 기기에 저장됩니다.</p>
       <div class="student-join-notice">
         <strong>📮 꼭 알아두기</strong>
-        <span>혼자 모험에서 문제를 틀린 뒤 <b>1시간 안에 [오답 복습]</b>을 완료하지 않으면 포켓몬이 사라져요!</span>
+        <span>혼자 모험에서 문제를 틀린 뒤 <b>1시간 안에 상단 [📓 오답노트]에서 오답 복습</b>을 완료하지 않으면 포켓몬이 사라져요!</span>
       </div>
       <button class="btn-student-primary" onclick="joinClassroomBattle()">
         🚀 모험 시작하기!
@@ -2589,7 +2632,7 @@
       </div>
 
       <!-- 현재 차시 개념 안내 배지 -->
-      <div id="studentStageConceptBadge" style="background: rgba(56, 189, 248, 0.15); border: 1px solid #38bdf8; border-radius: 10px; padding: 6px 10px; font-size: 13px; font-weight: 800; color: #7dd3fc; text-align: center;">
+      <div id="studentStageConceptBadge" style="background: rgba(56, 189, 248, 0.15); border: 1px solid #38bdf8; border-radius: 10px; padding: 6px 10px; font-size: 13px; font-weight: 800; line-height: 1.4; word-break: keep-all; overflow-wrap: anywhere; color: #7dd3fc; text-align: center;">
         📌 1차시: (소수 한 자리) ÷ (소수 한 자리)
       </div>
 
@@ -2610,6 +2653,10 @@
       <button type="button" id="studentReturnRaid" class="adventure-button" onclick="returnToPendingRaid()" hidden>↩ 레이드 문제로 돌아가기</button>
       </section>
       <section class="student-answer-panel" aria-label="문제 풀기">
+      <div id="studentReviewModeBanner" class="review-mode-banner" hidden>
+        <span id="studentReviewModeText">📓 오답노트 복습 중</span>
+        <button type="button" onclick="exitLearningReview()">↩ 일반 학습으로</button>
+      </div>
       <!-- 나눗셈 퀴즈 수식 카드 -->
       <div class="student-formula-card">
         <div style="font-size: 30px; font-weight: 900; color: #facc15; font-family: var(--font-game);" id="studentSoloFormula">
@@ -2622,6 +2669,7 @@
 
       <div id="studentSoloOptions" class="reason-options" role="group" aria-label="문제 풀이"></div>
       <div id="studentTrainingProgress" class="training-progress" aria-live="polite"></div>
+      <div id="studentSoloBallBar" class="student-ball-bar" aria-live="polite"></div>
       <!-- 이전 숫자 입력창 -->
       <div style="text-align: center;">
         <div style="font-size: 13px; font-weight: 800; color: #94a3b8; margin-bottom: 2px;">계산한 정답 몫:</div>
@@ -2654,15 +2702,14 @@
         <span id="studentReviewPenaltyText"></span>
         <button type="button" onclick="dismissWrongReviewPenaltyNotice()" aria-label="알림 닫기">확인</button>
       </div>
-      <button type="button" class="learning-review-button" id="studentReviewButton" onclick="toggleLearningReview()">오답 복습</button><p id="studentReviewStatus" class="learning-review-status" aria-live="polite"></p>
+      <p id="studentReviewStatus" class="learning-review-status" aria-live="polite"></p>
       <button class="btn-student-primary" id="studentSoloSubmit" onclick="sendStudentSoloAnswer()">
         선택한 생각 확인하기
       </button>
 
       <!-- 피드백 배너 -->
-      <div id="studentSoloFeedback" style="display: none; padding: 10px; border-radius: 10px; font-size: 15px; font-weight: 800; text-align: center;">
+      <div id="studentSoloFeedback" style="display: none; padding: 10px; border-radius: 10px; font-size: 15px; font-weight: 800; text-align: center; line-height: 1.45; word-break: keep-all; overflow-wrap: anywhere;">
       </div>
-      <p class="student-input-help">선택 문제는 1~4번으로 고르세요. 풀이 실습은 칸에 입력하고 Enter로 확인하세요.</p>
       </section>
       </div>
     </div>
@@ -2725,6 +2772,7 @@
         <p class="adventure-note">정답이면 파트너가 기술을 사용해요. 아직 포켓몬이 없어도 풀이를 제출해 팀을 응원할 수 있어요. 포켓몬이 쓰러지면 회복하거나 교체하세요.</p>
       </section>
       <div id="studentBattleLog" class="battle-log" aria-live="polite">출전 준비!</div>
+      <div id="studentRaidBallBag" class="raid-ball-bag" aria-live="polite"></div>
       </section>
       <section class="student-answer-panel" aria-label="레이드 문제 풀기">
       <!-- 보스전 문제 수식 카드 -->
@@ -2776,16 +2824,16 @@
       </button>
 
       <!-- 보스전 피드백 배너 -->
-      <div id="studentRaidFeedback" style="display: none; padding: 10px; border-radius: 10px; font-size: 15px; font-weight: 800; text-align: center;">
+      <div id="studentRaidFeedback" style="display: none; padding: 10px; border-radius: 10px; font-size: 15px; font-weight: 800; text-align: center; line-height: 1.45; word-break: keep-all; overflow-wrap: anywhere;">
       </div>
-      <p class="student-input-help">계산 결과보다 풀이 과정과 오류를 살펴보세요. 키보드 1~4번으로도 선택할 수 있어요.</p>
+      <p class="student-input-help">계산 결과보다 풀이 과정과 오류를 살펴보세요.</p>
       </section>
       </div>
     </div>
 
     <!-- 레이드 토벌 성공 모달 (학생 화면) -->
     <div id="studentRaidVictoryModal" class="modal-overlay" style="display: none;">
-      <div class="student-box" style="text-align: center; border-color: #facc15; max-width: 400px;">
+      <div class="student-box student-raid-victory-box" style="text-align: center; border-color: #facc15;">
         <div style="font-size: 48px;">🏆</div>
         <h3 style="font-size: 24px; font-weight: 900; color: #facc15; margin: 4px 0;">
           전설의 보스 토벌 성공!
@@ -2794,6 +2842,26 @@
           우리 반 모든 친구들의 힘으로 보스를 무찔렀습니다!<br>
           <b style="color: #4ade80;">+500 보너스 XP 획득! ⭐</b>
         </p>
+        <div id="studentRaidBallThrowBox" class="raid-ball-throw-box" hidden>
+          <p class="raid-ball-throw-title">⚾ 던질 볼을 선택하세요 (레이드 전용)</p>
+          <div class="raid-ball-choices">
+            <button type="button" id="btnStudentThrowRegular" class="raid-ball-choice" onclick="throwStudentRaidBall('regular')">
+              <img src="https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/items/poke-ball.png" alt="">
+              <strong>몬스터볼</strong>
+              <small>기본 (무제한)<br>추가 포획 65%</small>
+            </button>
+            <button type="button" id="btnStudentThrowGreat" class="raid-ball-choice" onclick="throwStudentRaidBall('great')">
+              <img src="https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/items/great-ball.png" alt="">
+              <strong>슈퍼볼 (<span id="studentGreatBallCount">0</span>개)</strong>
+              <small>85% · +100 XP</small>
+            </button>
+            <button type="button" id="btnStudentThrowUltra" class="raid-ball-choice" onclick="throwStudentRaidBall('ultra')">
+              <img src="https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/items/ultra-ball.png" alt="">
+              <strong>하이퍼볼 (<span id="studentUltraBallCount">0</span>개)</strong>
+              <small>98% · +200 XP · 중복+1</small>
+            </button>
+          </div>
+        </div>
         <p id="studentRaidCaptureResult" class="raid-capture-result" aria-live="polite"></p>
         <button class="btn-student-primary" onclick="returnToStudentSoloGame()">
           🎒 내 차시별 게임으로 돌아가기
@@ -4251,7 +4319,7 @@
       const field = document.getElementById("battleField");
       field.className = `battle-field ${stage.themeClass}`;
       document.getElementById("raidBossHpWrap").style.display = "none";
-      if (document.getElementById("ballSelectorWrap")) document.getElementById("ballSelectorWrap").style.display = "flex";
+      if (document.getElementById("ballSelectorWrap")) document.getElementById("ballSelectorWrap").style.display = "none";
       if (document.getElementById("coopRaidConsole")) document.getElementById("coopRaidConsole").style.display = "none";
       const throwBtn = document.querySelector(".throw-key");
       if (throwBtn) throwBtn.textContent = "⚾ 몬스터볼 던지기!";
@@ -4575,8 +4643,6 @@
 
     function handleCaptureSuccess(pokeId, pokeName, formulaStr) {
       let earnedXP = 100;
-      if (gameState.selectedBall === "great") earnedXP = 150;
-      if (gameState.selectedBall === "ultra") earnedXP = 200;
 
       voice.speak(`신난다! ${pokeName}${pokeName === '구구' ? '를' : '을'} 잡았다!`);
 
@@ -6163,11 +6229,12 @@
 
   </script>
   <script src="process-quizzes.js"></script>
-  <script src="guided-practice.js?v=20261002-division-cells"></script>
-  <script src="classroom-adventure.js?v=20261205-updates"></script>
+  <script src="guided-practice.js?v=20261205-banner-hints"></script>
+  <script src="classroom-adventure.js?v=20261205-reviewtab"></script>
   <script src="questions/manifest.js?v=20261205-math6"></script><script src="questions/load.js?v=20261205-math6"></script>
   <script src="course-library.js?v=20261002-courses"></script>
-  <script src="classroom-courses.js?v=20261002-course-catalog"></script>
-  <script src="learning-records.js?v=20261205-updates"></script>
+  <script src="classroom-courses.js?v=20261205-stagetabs"></script>
+  <script src="learning-records.js?v=20261205-reviewtab"></script>
+  <script src="class-sync.js?v=20261214-classsync"></script>
 </body>
 </html>

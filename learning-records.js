@@ -72,7 +72,7 @@ handleStudentIncomingData=function(data){
  if(data?.type==='LEARNING_ACK'){const p=learningProfile();if(p){p.learningPending=p.learningPending.filter(e=>e.record.eventId!==data.eventId);saveStudentProfile();}return;}
  if(data?.type==='LEARNING_RESULT'){if(data.courseId===classroomCourse.id)rememberLearningOutcome(data.quiz,data.correct,data.eventId,data.courseId,data.mode||'raid');return;}
  learningStudentIncoming(data);
- if(data?.type==='RAID_START')learningTimer('raid',data.problemId);
+ if(data?.type==='RAID_START'){learningTimer('raid',data.problemId);closeStudentReviewModal();}
  if(data?.type==='PVP_ROUND')learningTimer('pvp',data.matchId+':'+data.round);
  if(data?.type==='JOIN_ACK')flushLearningPending();
 };
@@ -116,10 +116,90 @@ function checkExpiredWrongReviews(now=Date.now()){
   sound.playError();
   showWrongReviewPenaltyNotice('⏰ 1시간 내에 오답 복습을 완료하지 않아 포켓몬이 사라졌어요! ('+lostMessages.join(' · ')+')');
  }else{
-  showWrongReviewPenaltyNotice('⏰ 1시간 안에 오답 복습을 완료하지 못해 기한이 지났어요. [오답 복습]에서 꼭 다시 풀어보세요!');
+  showWrongReviewPenaltyNotice('⏰ 1시간 안에 오답 복습을 완료하지 못해 기한이 지났어요. 상단 [📓 오답노트]에서 꼭 다시 풀어보세요!');
  }
  updateLearningReviewStatus();
  return lostMessages;
+}
+function isStudentReviewRaidActive(){
+ if(typeof isStudentInRaid!=='undefined'&&isStudentInRaid)return true;
+ const raidBox=document.getElementById('studentRaidBox');
+ return !!(raidBox&&raidBox.style&&raidBox.style.display&&raidBox.style.display!=='none');
+}
+function openStudentReviewModal(){
+ checkExpiredWrongReviews();
+ renderStudentReviewModal();
+ const modal=document.getElementById('studentReviewModal');
+ if(modal)modal.hidden=false;
+}
+function closeStudentReviewModal(){
+ const modal=document.getElementById('studentReviewModal');
+ if(modal)modal.hidden=true;
+}
+function startLearningReviewFromModal(index=0){
+ if(isStudentReviewRaidActive())return;
+ const list=reviewableWrongList();
+ if(!list.length)return;
+ learningReviewMode=true;
+ learningReviewIndex=Math.max(0,Number(index)||0);
+ currentSoloQuiz=null;
+ soloCaptureBusy=false;
+ closeStudentReviewModal();
+ renderStudentSoloGame();
+}
+function exitLearningReview(){
+ learningReviewMode=false;
+ learningReviewIndex=0;
+ currentSoloQuiz=null;
+ soloCaptureBusy=false;
+ renderStudentSoloGame();
+}
+function renderStudentReviewModal(){
+ const list=reviewableWrongList();
+ const summaryEl=document.getElementById('studentReviewModalSummary');
+ const startBtn=document.getElementById('studentReviewStartBtn');
+ const exitBtn=document.getElementById('studentReviewExitBtn');
+ const listEl=document.getElementById('studentReviewList');
+ const inRaid=isStudentReviewRaidActive();
+ if(summaryEl){
+  if(!list.length)summaryEl.textContent='아직 오답노트에 담긴 문제가 없어요. 멋져요!';
+  else if(inRaid)summaryEl.textContent='보스 레이드가 끝난 뒤 오답노트에서 바로 복습할 수 있어요. (대기 '+list.length+'문항)';
+  else summaryEl.textContent='틀린 문제 '+list.length+'개를 모았어요. 지금 바로 풀거나 나중에 한꺼번에 복습할 수 있어요.';
+ }
+ if(startBtn){
+  startBtn.hidden=!list.length;
+  startBtn.disabled=inRaid;
+  startBtn.textContent=inRaid?'레이드 종료 후 복습할 수 있어요':('⚡ 오답 복습 시작하기 ('+list.length+'문항)');
+ }
+ if(exitBtn)exitBtn.hidden=!learningReviewMode;
+ if(!listEl)return;
+ if(!list.length){
+  listEl.innerHTML='<p class="student-review-empty">틀린 문제가 생기면 이곳에 자동으로 저장됩니다.<br>오답이 생겨도 1시간 안에 다시 풀면 포켓몬을 지킬 수 있어요.</p>';
+  return;
+ }
+ const now=Date.now();
+ listEl.innerHTML=list.map((entry,idx)=>{
+  const hasDeadline=!!(entry.deadlineAt&&!entry.penaltyApplied);
+  const remain=hasDeadline?Math.max(0,entry.deadlineAt-now):null;
+  const badgeHtml=hasDeadline
+   ?'<span class="student-review-badge urgent" data-review-deadline="'+entry.deadlineAt+'">⏰ '+formatRemainingMs(remain)+' 남음</span>'
+   :'<span class="student-review-badge">기한 없음 (자율 복습)</span>';
+  const stem=escapeClassroomText(String(entry.quiz?.stem||entry.quiz?.question||'문제'));
+  return '<article class="student-review-item"><div class="student-review-item-head"><strong>#'+(idx+1)+'</strong>'+badgeHtml+'</div><p class="student-review-stem">'+stem+'</p><button type="button" class="student-review-solve-btn" onclick="startLearningReviewFromModal('+idx+')"'+(inRaid?' disabled':'')+'>이 문제 풀기 ▶</button></article>';
+ }).join('');
+}
+function updateStudentReviewModalCountdowns(){
+ const modal=document.getElementById('studentReviewModal');
+ if(!modal||modal.hidden)return;
+ const list=reviewableWrongList();
+ const existingCount=modal.querySelectorAll?.('.student-review-item')?.length??-1;
+ if(existingCount!==list.length){renderStudentReviewModal();return;}
+ const now=Date.now();
+ const nodes=modal.querySelectorAll?.('[data-review-deadline]')||[];
+ for(const el of nodes){
+  const deadline=Number(el.getAttribute('data-review-deadline'));
+  if(deadline)el.textContent='⏰ '+formatRemainingMs(Math.max(0,deadline-now))+' 남음';
+ }
 }
 const learningSoloRender=renderStudentSoloGame;
 renderStudentSoloGame=function(){learningSoloRender();if(currentSoloQuiz!==learningSoloQuiz){learningSoloQuiz=currentSoloQuiz;learningTimers.solo={key:currentSoloQuiz?.id||'',at:Date.now()};}checkExpiredWrongReviews();updateLearningReviewStatus();};
@@ -145,33 +225,41 @@ function updateLearningReviewStatus(){
  const remainText=activeDeadlines.length?formatRemainingMs(activeDeadlines[0]-now):'';
  const btn=document.getElementById('studentReviewButton');
  const statusEl=document.getElementById('studentReviewStatus');
+ const modeBanner=document.getElementById('studentReviewModeBanner');
+ const modeText=document.getElementById('studentReviewModeText');
  if(btn){
   if(learningReviewMode){
-   btn.textContent=remainText?('일반 학습으로 돌아가기 · ⏰ '+remainText):'일반 학습으로 돌아가기';
-   btn.classList.remove('urgent-review');
+   btn.textContent=remainText?('📓 오답노트 복습 중 · ⏰ '+remainText+' 남음'):('📓 오답노트 복습 중 ('+count+')');
+   btn.classList?.remove('urgent-review');
+   btn.classList?.add('active-review');
   }else if(remainText){
-   btn.textContent='⏰ 오답 복습 ('+count+') · '+remainText+' 남음';
-   btn.classList.add('urgent-review');
+   btn.textContent='⏰ 오답노트 ('+count+') · '+remainText+' 남음';
+   btn.classList?.remove('active-review');
+   btn.classList?.add('urgent-review');
   }else{
-   btn.textContent='오답 복습 ('+count+')';
-   btn.classList.remove('urgent-review');
+   btn.textContent='📓 오답노트 ('+count+')';
+   btn.classList?.remove('urgent-review');
+   btn.classList?.remove('active-review');
   }
+ }
+ if(modeBanner){
+  modeBanner.hidden=!learningReviewMode;
+  if(modeText)modeText.textContent=remainText?('📓 오답노트 복습 중 · 남은 시간 ⏰ '+remainText):('📓 오답노트 복습 중 ('+count+'문항 남음)');
  }
  if(statusEl){
   if(learningReviewMode){
-   statusEl.textContent=!count?'✓ 오답 복습 완료! [다음 생각 문제] 또는 위 버튼을 누르면 일반 학습으로 돌아가요.':remainText?'오답 복습 중 · 남은 시간 '+remainText+' · 정답 보상은 일반 학습과 같아요.':'오답 복습 중 · 정답 보상은 일반 학습과 같아요.';
+   statusEl.textContent=!count?'✓ 오답 복습 완료! [다음 생각 문제] 또는 [일반 학습으로]를 누르면 돌아가요.':remainText?'오답 복습 중 · 남은 시간 '+remainText+' · 정답 보상은 일반 학습과 같아요.':'오답 복습 중 · 정답 보상은 일반 학습과 같아요.';
   }else if(remainText){
-   statusEl.textContent='⏰ '+remainText+' 안에 오답 복습을 완료하지 않으면 포켓몬이 사라져요! (미완료 '+activeDeadlines.length+'문항)';
-  }else if(count){
-   statusEl.textContent='이 단원에서 틀린 '+count+'문항을 다시 풀 수 있어요.';
+   statusEl.textContent='⏰ '+remainText+' 안에 상단 [📓 오답노트]에서 복습하지 않으면 포켓몬이 사라져요! (미완료 '+activeDeadlines.length+'문항)';
   }else{
    statusEl.textContent='';
   }
  }
+ updateStudentReviewModalCountdowns();
 }
 function toggleLearningReview(){
  const count=reviewableWrongList().length;
- if(!learningReviewMode&&!count){document.getElementById('studentReviewStatus').textContent='이 단원에 복습할 오답이 없습니다.';return;}
+ if(!learningReviewMode&&!count){const st=document.getElementById('studentReviewStatus');if(st)st.textContent='이 단원에 복습할 오답이 없습니다.';return;}
  learningReviewMode=!learningReviewMode;learningReviewIndex=0;currentSoloQuiz=null;soloCaptureBusy=false;renderStudentSoloGame();
 }
 const learningApplyCourse=applyClassroomCourse;
@@ -185,6 +273,8 @@ loadStudentProfile=function(name){
 };
 const learningSwitchProfile=switchStudentProfile;
 switchStudentProfile=function(){
+ closeStudentReviewModal();
+ learningReviewMode=false;
  learningSwitchProfile();
  dismissWrongReviewPenaltyNotice();
 };
@@ -227,4 +317,4 @@ function learningCsv(records){
  return '\uFEFF'+rows.map(row=>row.map(escape).join(',')).join('\r\n');
 }
 function downloadLearningCsv(){const blob=new Blob([learningCsv(filteredLearningRecords())],{type:'text/csv;charset=utf-8'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='학습기록-'+new Date().toISOString().slice(0,10)+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
-window.addEventListener('keydown',event=>{const panel=document.getElementById('learningRecordsPanel');if(panel.hidden)return;if(event.key==='Escape'){closeLearningRecords();event.preventDefault();}if(event.key==='Tab'){const nodes=[...panel.querySelectorAll('button,select')],first=nodes[0],last=nodes.at(-1);if(event.shiftKey&&document.activeElement===first){last.focus();event.preventDefault();}else if(!event.shiftKey&&document.activeElement===last){first.focus();event.preventDefault();}}});
+window.addEventListener('keydown',event=>{if(event.key==='Escape'){const rm=document.getElementById('studentReviewModal');if(rm&&!rm.hidden){closeStudentReviewModal();event.preventDefault();return;}}const panel=document.getElementById('learningRecordsPanel');if(panel.hidden)return;if(event.key==='Escape'){closeLearningRecords();event.preventDefault();}if(event.key==='Tab'){const nodes=[...panel.querySelectorAll('button,select')],first=nodes[0],last=nodes.at(-1);if(event.shiftKey&&document.activeElement===first){last.focus();event.preventDefault();}else if(!event.shiftKey&&document.activeElement===last){first.focus();event.preventDefault();}}});

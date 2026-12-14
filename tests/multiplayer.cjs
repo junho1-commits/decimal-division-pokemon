@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const {randomUUID,webcrypto} = require('node:crypto');
 const html = fs.readFileSync('index.html','utf8');
 const voiceManifestScript = fs.existsSync('assets/voice/manifest.js') ? fs.readFileSync('assets/voice/manifest.js','utf8') + '\n' : '';
-const script = voiceManifestScript + [...html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g)].map(m=>m[1]).join('\n') + '\n' + ['process-quizzes.js','guided-practice.js','classroom-adventure.js',...require('../questions/manifest.js').map(file=>'questions/'+file),'course-library.js','classroom-courses.js','learning-records.js'].map(file=>fs.readFileSync(file,'utf8')).join('\n');
+const script = voiceManifestScript + [...html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g)].map(m=>m[1]).join('\n') + '\n' + ['process-quizzes.js','guided-practice.js','classroom-adventure.js',...require('../questions/manifest.js').map(file=>'questions/'+file),'course-library.js','classroom-courses.js','learning-records.js','class-sync.js'].map(file=>fs.readFileSync(file,'utf8')).join('\n');
 const clients=[], queue=[];
 let drop=()=>false;
 class Client {
@@ -22,7 +22,7 @@ class Client {
 function flush(){let limit=10000;while(queue.length){assert.ok(--limit>0,'message loop');queue.shift()();}}
 function context(url, memory = new Map()){
  const elements=new Map(), intervals=new Map();let timer=0;
- const element=id=>{if(!elements.has(id))elements.set(id,{style:{},parentElement:{hidden:false,style:{}},textContent:'',innerHTML:'',value:'',hidden:id==='studentDexModal'||id==='studentMemoOverlay'||id==='studentGuideModal'||id==='studentReviewPenaltyBanner',handlers:{},classList:{add(){},remove(){},contains(){return false;}},appendChild(){},remove(){},addEventListener(type,fn){this.handlers[type]=fn;},setAttribute(){},focus(){},querySelector:element,getBoundingClientRect(){return {width:600,height:360,left:0,top:0};},setPointerCapture(){},releasePointerCapture(){},getContext(){return {setTransform(){},clearRect(){},beginPath(){},moveTo(){},lineTo(){},arc(){},fill(){},stroke(){}};}});return elements.get(id);};
+ const element=id=>{if(!elements.has(id))elements.set(id,{style:{},parentElement:{hidden:false,style:{}},textContent:'',innerHTML:'',value:'',hidden:id==='studentDexModal'||id==='studentMemoOverlay'||id==='studentGuideModal'||id==='studentReviewPenaltyBanner'||id==='studentRaidBallThrowBox'||id==='studentReviewModal'||id==='studentReviewModeBanner',handlers:{},classList:{add(){},remove(){},contains(){return false;}},appendChild(){},remove(){},addEventListener(type,fn){this.handlers[type]=fn;},setAttribute(){},focus(){},querySelector:element,getBoundingClientRect(){return {width:600,height:360,left:0,top:0};},setPointerCapture(){},releasePointerCapture(){},getContext(){return {setTransform(){},clearRect(){},beginPath(){},moveTo(){},lineTo(){},arc(){},fill(){},stroke(){}};}});return elements.get(id);};
  const storage={getItem:k=>memory.get(k)||null,setItem:(k,v)=>memory.set(k,String(v)),removeItem:k=>memory.delete(k)};
  const c={console,URL,URLSearchParams,Date,Math,crypto:{randomUUID,getRandomValues:array=>webcrypto.getRandomValues(array)},navigator:{},location:new URL(url),localStorage:storage,sessionStorage:storage,
  document:{getElementById:element,querySelector:element,querySelectorAll:()=>[],createElement:element,addEventListener(){}},
@@ -259,6 +259,8 @@ function completeSolo(c) {
 const quizTab=context(join,new Map());quizTab.run('loadStudentProfile("퀴즈학생"); renderStudentSoloGame()');
 for(let i=0;i<3;i++)completeSolo(quizTab);
 assert.equal(quizTab.run('studentCaughtList.length'),1,'two correct explanations capture the first Pokemon');
+assert.equal(quizTab.run('activeStudentProfile.soloStreak'),3);
+assert.equal(quizTab.run('activeStudentProfile.raidBalls.great'),1,'3 consecutive solo answers award a raid-only Great Ball');
 quizTab.run('openStudentDex();showStudentDexDetail(19)');
 assert.match(quizTab.el('studentDexDetail').innerHTML,/맞힌 답:/);
 assert.match(quizTab.el('studentDexDetail').innerHTML,/문제 1:/);
@@ -268,11 +270,15 @@ quizTab.run('selectStudentEncounter(0)');
 for(let i=0;i<4;i++)completeSolo(quizTab);
 assert.equal(quizTab.run('captureCount(19)'),3);
 assert.equal(quizTab.run('duplicateCount(19)'),2);
+assert.equal(quizTab.run('activeStudentProfile.raidBalls.great'),2,'6th consecutive answer awards a second Great Ball');
+assert.equal(quizTab.run('activeStudentProfile.raidBalls.ultra'),1,'5th consecutive answer awards a raid-only Ultra Ball');
 const oldQuiz=quizTab.run('currentSoloQuiz.id');
 if(quizTab.run('currentSoloQuiz.kind==="guided"'))fillGuided(quizTab,'studentSoloOptions','currentSoloQuiz',true);else quizTab.run('chooseStudentSoloOption((currentSoloQuiz.correct+1)%4)');
 quizTab.run('sendStudentSoloAnswer();sendStudentSoloAnswer()');
 assert.notEqual(quizTab.run('currentSoloQuiz.id'),oldQuiz,'wrong answers lead to a new problem');
 assert.equal(quizTab.run('captureCount(19)'),3,'wrong answers keep the collection');
+assert.equal(quizTab.run('activeStudentProfile.soloStreak'),0,'wrong solo answer resets streak while keeping earned raid balls');
+assert.equal(quizTab.run('activeStudentProfile.raidBalls.ultra'),1);
 const lockTab=context(join,new Map());lockTab.run('loadStudentProfile("레벨검증");selectStudentStage(3)');
 assert.equal(lockTab.run('STAGES_DATA[2].pokemons[studentCurrentPokeIdx].id'),19);
 lockTab.run('selectStudentEncounter(STAGES_DATA[2].pokemons.findIndex(p=>p.id===149))');
@@ -296,6 +302,8 @@ assert.ok(quizTab.run('pokemonBattleStats(19,myStudentXP,activeStudentProfile.po
 assert.ok(quizTab.run('pokemonBattleStats(19,myStudentXP,activeStudentProfile.power[19]).maxHp')>baseHp);
 const quizRestore=context(join,quizTab.memory);quizRestore.run('loadStudentProfile("퀴즈학생")');
 assert.equal(quizRestore.run('activeStudentProfile.power[19]'),1,'strengthening persists by nickname');
+assert.equal(quizRestore.run('activeStudentProfile.raidBalls.great'),2,'earned raid Great Balls persist');
+assert.equal(quizRestore.run('activeStudentProfile.raidBalls.ultra'),1,'earned raid Ultra Balls persist');
 quizRestore.run('showStudentDexDetail(19)');assert.match(quizRestore.el('studentDexDetail').innerHTML,/맞힌 답:/,'capture question survives reload');
 quizTab.run('openStudentMemo()');
 assert.equal(quizTab.el('studentMemoOverlay').hidden,false);
@@ -397,6 +405,32 @@ raidCatchTab.run('activeStudentProfile.raidQualified.push("round-2")');
 assert.match(raidCatchTab.run('resolveStudentRaidCapture("round-2",249,.99)'),/포획 성공/,'first qualified victory guarantees a new boss');
 raidCatchTab.run('activeStudentProfile.raidQualified.push("round-3")');
 assert.match(raidCatchTab.run('resolveStudentRaidCapture("round-3",249,.99)'),/빠져나왔/,'repeat captures use the stated probability');
+// Raid-only ball throwing: consumes earned balls, boosts repeat odds/rewards, prevents duplicate throws
+raidCatchTab.run('studentRaidSessionId="raid-ball-1";activeStudentProfile.raidQualified.push("raid-ball-1");handleStudentIncomingData({type:"RAID_VICTORY",raidId:"raid-ball-1",bossId:249,shiny:false})');
+assert.equal(raidCatchTab.el('studentRaidBallThrowBox').hidden,false,'victory reveals raid-only ball selector');
+assert.equal(raidCatchTab.el('btnStudentThrowGreat').disabled,true,'Great Ball disabled when inventory is 0');
+assert.equal(raidCatchTab.run('throwStudentRaidBall("great",.1)'),'', 'cannot throw Great Ball with 0 inventory');
+raidCatchTab.run('activeStudentProfile.raidBalls={great:1,ultra:1};renderStudentRaidBalls()');
+assert.equal(raidCatchTab.el('btnStudentThrowGreat').disabled,false);
+const xpBeforeGreat=raidCatchTab.run('myStudentXP');
+assert.match(raidCatchTab.run('throwStudentRaidBall("great",.80)'),/슈퍼볼로 루기아 추가 포획/,'Great Ball succeeds at 85% tier');
+assert.equal(raidCatchTab.run('activeStudentProfile.raidBalls.great'),0);
+assert.equal(raidCatchTab.run('myStudentXP'),xpBeforeGreat+100,'Great Ball awards +100 bonus XP');
+assert.equal(raidCatchTab.el('studentRaidBallThrowBox').hidden,true,'hides ball chooser after throwing');
+assert.equal(raidCatchTab.run('throwStudentRaidBall("ultra",.1)'),'', 'prevents second throw on the same defeated raid');
+raidCatchTab.run('studentRaidSessionId="raid-ball-2";activeStudentProfile.raidQualified.push("raid-ball-2");handleStudentIncomingData({type:"RAID_VICTORY",raidId:"raid-ball-2",bossId:249,shiny:false})');
+const dupBeforeUltra=raidCatchTab.run('duplicateCount(249)');
+const xpBeforeUltra=raidCatchTab.run('myStudentXP');
+assert.match(raidCatchTab.run('throwStudentRaidBall("ultra",.95)'),/하이퍼볼로 루기아 추가 포획/,'Ultra Ball succeeds at 98% tier');
+assert.equal(raidCatchTab.run('activeStudentProfile.raidBalls.ultra'),0);
+assert.equal(raidCatchTab.run('myStudentXP'),xpBeforeUltra+200,'Ultra Ball awards +200 bonus XP');
+assert.equal(raidCatchTab.run('duplicateCount(249)'),dupBeforeUltra+2,'Ultra Ball awards normal capture + 1 bonus strengthening duplicate');
+// Leaving the victory screen without choosing a ball must not forfeit the capture chance: a regular Poke Ball is thrown automatically.
+raidCatchTab.run('studentRaidSessionId="raid-ball-3";activeStudentProfile.raidQualified.push("raid-ball-3");handleStudentIncomingData({type:"RAID_VICTORY",raidId:"raid-ball-3",bossId:249,shiny:false})');
+assert.equal(raidCatchTab.run('!!pendingRaidCapture'),true);
+raidCatchTab.run('returnToStudentSoloGame()');
+assert.equal(raidCatchTab.run('activeStudentProfile.raidCapturedRaids.includes("raid-ball-3")'),true,'leaving without choosing auto-throws a regular ball');
+assert.equal(raidCatchTab.run('!!pendingRaidCapture'),false);
 assert.equal(raidCatchTab.run('trainerLevel(1000000)'),50);
 console.log('PASS: nickname isolation/reload, legacy migration, saved trainer roster, storage failure feedback, owned partners, counterattack/revive, switching, type effectiveness, sound retained');
 console.log('PASS: 30 students, teacher ACK, QR/broker routing, dropped-result retry, duplicate answers/rewards, stale answers, phase/HP sync, reconnect, teacher loss, raid end, bundled API, matching HTML copies');

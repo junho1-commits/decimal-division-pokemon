@@ -1,10 +1,11 @@
+const {listenSafe}=require('./listen-safe.cjs');
 const assert=require('node:assert/strict');
 const path=require('node:path');
 const os=require('node:os');
 const {chromium}=require(path.join(process.env.CODEX_NODE_MODULES||path.join(os.homedir(),'.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules'),'playwright'));
 const {createServer}=require('../server.cjs');
 (async()=>{
-  const server=createServer();await new Promise(r=>server.listen(0,'127.0.0.1',r));
+  const server=createServer();await listenSafe(server);
   const browser=await chromium.launch({headless:true,channel:'msedge'});
   try {
     for(const [width,height] of [[600,960],[800,1280],[1280,800],[1024,600],[390,844]]) {

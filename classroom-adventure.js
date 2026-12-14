@@ -12,7 +12,13 @@ const PROFILE_INDEX = 'pokemon_student_names_v2';
 const CLASS_ROSTER_KEY = 'pokemon_class_roster_v1';
 const PVP_STUDY_PER_TICKET = 5;
 const RAID_CAPTURE_CHANCE = 0.7;
+const RAID_BALL_CONFIG = {
+  regular: { name: '몬스터볼', chance: 0.65, bonusXP: 0, bonusDuplicate: 0, voice: '가라, 몬스터볼!' },
+  great: { name: '슈퍼볼', chance: 0.85, bonusXP: 100, bonusDuplicate: 0, voice: '슈퍼볼 투척!' },
+  ultra: { name: '하이퍼볼', chance: 0.98, bonusXP: 200, bonusDuplicate: 1, voice: '하이퍼볼 투척!' }
+};
 let activeStudentProfile = null;
+let pendingRaidCapture = null;
 function studentArtworkUrl(id){return getPokemonArtworkUrl(id,!!activeStudentProfile?.shinyCaught?.includes(id));}
 let selectedStudentPokemon = 0;
 let studentFighter = null;
@@ -155,6 +161,12 @@ function loadStudentProfile(name) {
   saved.pvpSpentMatches = Array.isArray(saved.pvpSpentMatches) ? saved.pvpSpentMatches.filter(id=>typeof id==='string').slice(-100) : [];
   saved.pvpRewardedMatches = Array.isArray(saved.pvpRewardedMatches) ? saved.pvpRewardedMatches.filter(id=>typeof id==='string').slice(-100) : [];
   saved.pvpActiveMatch = typeof saved.pvpActiveMatch==='string' ? saved.pvpActiveMatch : '';
+  saved.soloStreak = safeXP(saved.soloStreak);
+  saved.raidBalls = {
+    great: Math.min(99, safeXP(saved.raidBalls?.great)),
+    ultra: Math.min(99, safeXP(saved.raidBalls?.ultra))
+  };
+  saved.raidCapturedRaids = Array.isArray(saved.raidCapturedRaids) ? saved.raidCapturedRaids.filter(id=>typeof id==='string').slice(-100) : [];
   refreshDailyStudy(saved);
   activeStudentProfile = saved;
   myStudentName = name;
@@ -170,7 +182,7 @@ function loadStudentProfile(name) {
   for (const id of Array.isArray(saved.rewardedRaids) ? saved.rewardedRaids : []) rewardedRaids.add(id);
   for (const id of Array.isArray(saved.unconfirmedRaidRequests) ? saved.unconfirmedRaidRequests : [])
     if (typeof id==='string' && id.length<=100 && !receivedResults.has(id)) unconfirmedRaidRequests.add(id);
-  pendingAnswer = null; studentFighter = null; pendingNextRaidProblem = null;
+  pendingAnswer = null; studentFighter = null; pendingNextRaidProblem = null; pendingRaidCapture = null;
   currentSoloQuiz = null; soloQuizChoice = -1; soloQuizQueue = {}; lastSoloQuizId = {}; lastStudentEncounter='';
   saveStudentProfile();
 }
@@ -188,23 +200,107 @@ function loseRandomStudentPokemon() {
   saveStudentProfile(); updateStudentHeaderStats(); sendStudentPresence();
   return ' ⚠ '+name+'이(가) 달아났어요!';
 }
-function resolveStudentRaidCapture(raidId,bossId,roll=Math.random(),shiny=false) {
+function resolveStudentRaidCapture(raidId,bossId,roll=Math.random(),shiny=false,ballType='regular') {
   if (!activeStudentProfile?.raidQualified?.includes(raidId)) return '정답 공격에 참여하지 않아 이번에는 포획 기회가 없어요.';
   if (!RAID_BOSSES.some(boss=>boss.bossId===bossId)) return '보스 정보를 확인할 수 없어 포획할 수 없었어요.';
+  const ball = RAID_BALL_CONFIG[ballType] || RAID_BALL_CONFIG.regular;
   const name=adventureCatalog.get(bossId).name;
   if (studentCaughtList.includes(bossId)) {
-    if (roll>=RAID_CAPTURE_CHANCE) return name+'이(가) 몬스터볼에서 빠져나왔어요.';
+    if (roll>=ball.chance) return name+'이(가) '+ball.name+'에서 빠져나왔어요.';
     if(shiny && !activeStudentProfile.shinyCaught.includes(bossId)) activeStudentProfile.shinyCaught.push(bossId);
-    recordPokemonCapture(bossId); saveStudentProfile(); renderStudentCollection();
-    return name+' 추가 포획! 누적 '+captureCount(bossId)+'마리 · 강화용 중복 '+duplicateCount(bossId)+'마리';
+    recordPokemonCapture(bossId);
+    if (ball.bonusXP) myStudentXP += ball.bonusXP;
+    if (ball.bonusDuplicate) activeStudentProfile.duplicates[bossId] = duplicateCount(bossId) + ball.bonusDuplicate;
+    saveStudentProfile(); updateStudentHeaderStats(); sendStudentPresence();
+    const bonusText = (ball.bonusXP ? ' · +' + ball.bonusXP + ' XP' : '') + (ball.bonusDuplicate ? ' · 중복 +' + ball.bonusDuplicate + '마리' : '');
+    return ball.name+'로 '+name+' 추가 포획! 누적 '+captureCount(bossId)+'마리 · 강화용 중복 '+duplicateCount(bossId)+'마리'+bonusText;
   }
   // A student's first qualified victory against this boss earns the boss.
   recordPokemonCapture(bossId);
   if(shiny && !activeStudentProfile.shinyCaught.includes(bossId))activeStudentProfile.shinyCaught.push(bossId);
   if (!selectedStudentPokemon) selectedStudentPokemon=bossId;
   activeStudentProfile.captureHistory[bossId]=[...(activeStudentProfile.raidAnswered[raidId]||[])];
+  if (ball.bonusXP) myStudentXP += ball.bonusXP;
+  if (ball.bonusDuplicate) activeStudentProfile.duplicates[bossId] = duplicateCount(bossId) + ball.bonusDuplicate;
   saveStudentProfile(); updateStudentHeaderStats(); sendStudentPresence();
-  return '🎉 '+(shiny?'✨ 이로치 ':'')+name+' 포획 성공! 이제 레이드 파트너로 출전할 수 있어요.';
+  const bonusText = (ball.bonusXP ? ' (+' + ball.bonusXP + ' XP' + (ball.bonusDuplicate ? ' · 중복 +' + ball.bonusDuplicate + '마리' : '') + ')' : '');
+  return '🎉 '+(shiny?'✨ 이로치 ':'')+ball.name+'로 '+name+' 포획 성공! 이제 레이드 파트너로 출전할 수 있어요.'+bonusText;
+}
+function awardSoloStreakBall() {
+  if (!activeStudentProfile) return '';
+  if (!activeStudentProfile.raidBalls || typeof activeStudentProfile.raidBalls !== 'object') {
+    activeStudentProfile.raidBalls = { great: 0, ultra: 0 };
+  }
+  const streak = activeStudentProfile.soloStreak = safeXP(activeStudentProfile.soloStreak) + 1;
+  const messages = [];
+  if (streak % 3 === 0) {
+    activeStudentProfile.raidBalls.great = Math.min(99, safeXP(activeStudentProfile.raidBalls.great) + 1);
+    messages.push('🔵 3연속 정답! 레이드 전용 슈퍼볼 +1');
+  }
+  if (streak % 5 === 0) {
+    activeStudentProfile.raidBalls.ultra = Math.min(99, safeXP(activeStudentProfile.raidBalls.ultra) + 1);
+    messages.push('🟡 5연속 정답! 레이드 전용 하이퍼볼 +1');
+  }
+  return messages.length ? (' ' + messages.join(' · ') + '!') : '';
+}
+function renderStudentRaidBalls() {
+  const streak = safeXP(activeStudentProfile?.soloStreak);
+  const great = safeXP(activeStudentProfile?.raidBalls?.great);
+  const ultra = safeXP(activeStudentProfile?.raidBalls?.ultra);
+  const soloBar = document.getElementById('studentSoloBallBar');
+  if (soloBar) {
+    soloBar.textContent = '🔥 연속 ' + streak + '정답 · 레이드 전용 볼: 🔵 슈퍼볼 ' + great + '개 · 🟡 하이퍼볼 ' + ultra + '개 (3연속 슈퍼볼 / 5연속 하이퍼볼)';
+  }
+  const raidBag = document.getElementById('studentRaidBallBag');
+  if (raidBag) {
+    raidBag.textContent = '🎒 레이드 전용 볼: 🔴 몬스터볼(기본) · 🔵 슈퍼볼 ' + great + '개 · 🟡 하이퍼볼 ' + ultra + '개 · 보스 토벌 시 사용';
+  }
+  const throwBox = document.getElementById('studentRaidBallThrowBox');
+  if (throwBox) {
+    throwBox.hidden = !pendingRaidCapture;
+    const greatCountEl = document.getElementById('studentGreatBallCount');
+    const ultraCountEl = document.getElementById('studentUltraBallCount');
+    if (greatCountEl) greatCountEl.textContent = String(great);
+    if (ultraCountEl) ultraCountEl.textContent = String(ultra);
+    const btnGreat = document.getElementById('btnStudentThrowGreat');
+    const btnUltra = document.getElementById('btnStudentThrowUltra');
+    if (btnGreat) btnGreat.disabled = great < 1;
+    if (btnUltra) btnUltra.disabled = ultra < 1;
+  }
+}
+function throwStudentRaidBall(ballType = 'regular', roll = Math.random()) {
+  if (!activeStudentProfile || !pendingRaidCapture) return '';
+  const type = RAID_BALL_CONFIG[ballType] ? ballType : 'regular';
+  if (!activeStudentProfile.raidBalls || typeof activeStudentProfile.raidBalls !== 'object') {
+    activeStudentProfile.raidBalls = { great: 0, ultra: 0 };
+  }
+  if (type !== 'regular' && safeXP(activeStudentProfile.raidBalls[type]) < 1) return '';
+  if (!Array.isArray(activeStudentProfile.raidCapturedRaids)) activeStudentProfile.raidCapturedRaids = [];
+  if (activeStudentProfile.raidCapturedRaids.includes(pendingRaidCapture.raidId)) {
+    pendingRaidCapture = null;
+    renderStudentRaidBalls();
+    return '';
+  }
+  if (type !== 'regular') {
+    activeStudentProfile.raidBalls[type] = Math.max(0, safeXP(activeStudentProfile.raidBalls[type]) - 1);
+  }
+  activeStudentProfile.raidCapturedRaids.push(pendingRaidCapture.raidId);
+  activeStudentProfile.raidCapturedRaids = activeStudentProfile.raidCapturedRaids.slice(-100);
+  sound.playThrow();
+  playStudentPokemonVoice(RAID_BALL_CONFIG[type].voice);
+  const capture = pendingRaidCapture;
+  pendingRaidCapture = null;
+  const msg = resolveStudentRaidCapture(capture.raidId, capture.bossId, roll, capture.shiny, type);
+  if (msg.includes('빠져나왔어요')) {
+    sound.playBreakout();
+    playStudentPokemonVoice('앗! 볼에서 빠져나왔다!');
+  } else {
+    sound.playCatchSuccess();
+  }
+  const resultEl = document.getElementById('studentRaidCaptureResult');
+  if (resultEl) resultEl.textContent = msg;
+  saveStudentProfile(); updateStudentHeaderStats(); renderStudentRaidBalls();
+  return msg;
 }
 function renderSavedStudentProfiles() {
   const names = savedProfileNames();
@@ -228,7 +324,7 @@ function switchStudentProfile() {
   saveStudentProfile();
   clearInterval(classroomPulseTimer); clearTimeout(studentRetryTimer); clearTimeout(soloCaptureTimer);
   if (mqttStudentClient) { mqttStudentClient.onConnectionLost = () => {}; if (mqttStudentClient.isConnected()) mqttStudentClient.disconnect(); }
-  mqttStudentClient = null; studentReady = false; pendingAnswer = null; pendingNextRaidProblem = null; soloCaptureBusy = false;
+  mqttStudentClient = null; studentReady = false; pendingAnswer = null; pendingNextRaidProblem = null; pendingRaidCapture = null; soloCaptureBusy = false;
   isStudentInRaid = false; studentTrainingRaidId = ''; studentClosedRaidId = ''; activeStudentProfile = null;
   document.getElementById('studentSoloBox').style.display = 'none';
   document.getElementById('studentRaidBox').style.display = 'none';
@@ -297,7 +393,8 @@ renderStudentSoloGame = function () {
   document.getElementById('studentSoloSubmit').textContent=currentSoloQuiz.kind==='guided'?'풀이 과정 확인하기':'선택한 생각 확인하기';
   renderReasonOptions('studentSoloOptions',currentSoloQuiz,-1,'chooseStudentSoloOption');
   const encounter=stage.stageId+':'+poke.id;
-  if(studentReady && lastStudentEncounter!==encounter){lastStudentEncounter=encounter;playStudentPokemonVoice('야생의 '+poke.name+(poke.name==='꼬렛'?'이':'가')+' 나타났다!');}
+  if((studentReady || (typeof freeStudyMode!=='undefined' && freeStudyMode)) && lastStudentEncounter!==encounter){lastStudentEncounter=encounter;playStudentPokemonVoice('야생의 '+poke.name+(poke.name==='꼬렛'?'이':'가')+' 나타났다!');}
+  renderStudentRaidBalls();
 };
 function playStudentPokemonVoice(text) {
   // Play only recorded character voices, preserving the existing Typecast actor.
@@ -416,6 +513,7 @@ updateStudentHeaderStats = function () {
   document.getElementById('studentRaidMyXP').textContent=level;
   document.getElementById('studentMyCaught').textContent = '🔴 도감 ' + studentCaughtList.length + '/' + studentDexEntries.length;
   renderStudentDex();
+  renderStudentRaidBalls();
 };
 function openStudentDex() {
   const modal=document.getElementById('studentDexModal');
@@ -642,7 +740,7 @@ function checkTeacherSoloOption() {
   const guidedResult=teacherSoloQuiz.kind==='guided'?assessGuidedPractice('quizFormulaBox',teacherSoloQuiz):undefined;
   if(guidedResult===null)return;
   if(teacherSoloQuiz.kind!=='guided' && teacherSoloChoice<0){showNoticeBanner('💡','풀이 방법을 하나 골라주세요.');return;}
-  if(guidedResult===false || (teacherSoloQuiz.kind!=='guided' && teacherSoloChoice!==teacherSoloQuiz.correct)){sound.playError();showNoticeBanner('💡',escapeClassroomText(teacherSoloQuiz.explanation));teacherSoloQuiz=nextSoloQuiz(gameState.currentStageIndex);teacherSoloChoice=-1;document.getElementById('quizQuestionText').textContent=teacherSoloQuiz.stem;renderTeacherSoloChoices();return;}
+  if(guidedResult===false || (teacherSoloQuiz.kind!=='guided' && teacherSoloChoice!==teacherSoloQuiz.correct)){sound.playError();showNoticeBanner('💡',escapeClassroomText(teacherSoloQuiz.explanation),5500);teacherSoloQuiz=nextSoloQuiz(gameState.currentStageIndex);teacherSoloChoice=-1;document.getElementById('quizQuestionText').textContent=teacherSoloQuiz.stem;renderTeacherSoloChoices();return;}
   const stage=STAGES_DATA.find(s=>s.stageId===gameState.currentStageIndex);
   const poke=stage.pokemons[gameState.currentPokeIndex];
   handleCaptureSuccess(poke.id,poke.name,teacherSoloQuiz.explanation);
@@ -771,7 +869,7 @@ handleStudentIncomingData = function (data) {
       return;
     }
     const wasInRaid = isStudentInRaid;
-    if (studentRaidSessionId !== data.raidId) { studentFighter = null; adventureBattleLog = []; addStudentBattleLog('내 파트너와 함께 출전!'); }
+    if (studentRaidSessionId !== data.raidId) { studentFighter = null; pendingRaidCapture = null; adventureBattleLog = []; addStudentBattleLog('내 파트너와 함께 출전!'); }
     const firstRaid=studentRaidSessionId!==data.raidId;
     const previous=studentProblemId;
     if (previous!==data.problemId && pendingAnswer?.problemId!==data.problemId) pendingAnswer=null;
@@ -788,7 +886,7 @@ handleStudentIncomingData = function (data) {
       document.getElementById('studentRaidFormula').textContent='어떤 풀이가 맞을까요?';
       if(firstRaid){const boss=RAID_BOSSES.find(b=>b.bossId===data.bossId);if(boss)playStudentPokemonVoice('전설의 보스, '+boss.name+'와의 레이드 배틀이 시작되었다!');}
     }
-    renderStudentCollection(); return;
+    renderStudentCollection(); renderStudentRaidBalls(); return;
   }
   if (data.type === 'RESULT') {
     const wasUnconfirmed=unconfirmedRaidRequests.delete(data.requestId);
@@ -834,13 +932,21 @@ handleStudentIncomingData = function (data) {
       activeStudentProfile.raidWins++;
       const boss=RAID_BOSSES.find(b=>b.bossId===data.bossId);
       if(boss)playStudentPokemonVoice('축하합니다! 우리 반 학급 전원의 힘으로 전설의 보스 '+boss.name+'를 완벽히 토벌했습니다!');
-      document.getElementById('studentRaidCaptureResult').textContent=resolveStudentRaidCapture(data.raidId,data.bossId,Math.random(),!!data.shiny);
-      saveStudentProfile(); renderStudentCollection();
+      if (activeStudentProfile.raidQualified.includes(data.raidId) && !activeStudentProfile.raidCapturedRaids.includes(data.raidId)) {
+        pendingRaidCapture = { raidId: data.raidId, bossId: data.bossId, shiny: !!data.shiny };
+        document.getElementById('studentRaidCaptureResult').textContent = '전설의 보스를 물리쳤어요! 아래에서 볼을 선택해 던져 포획하세요!';
+      } else if (!activeStudentProfile.raidQualified.includes(data.raidId)) {
+        pendingRaidCapture = null;
+        document.getElementById('studentRaidCaptureResult').textContent = '정답 공격에 참여하지 않아 이번에는 포획 기회가 없어요.';
+      }
+      saveStudentProfile(); renderStudentCollection(); renderStudentRaidBalls();
     }
     return;
   }
   if (data.type === 'RAID_END') {
     pendingNextRaidProblem = null;
+    pendingRaidCapture = null;
+    renderStudentRaidBalls();
   }
   adventureBase.incoming(data);
 };
@@ -882,7 +988,11 @@ function setStudentRaidAnswerInput(value) {
 returnToStudentSoloGame = function () {
   if (rewardedRaids.has(studentRaidSessionId)) studentClosedRaidId = studentRaidSessionId;
   pendingNextRaidProblem = null;
+  // 볼을 고르지 않고 나가도 포획 기회가 사라지지 않도록 기본 몬스터볼을 자동으로 던진다.
+  if (pendingRaidCapture) throwStudentRaidBall('regular');
+  pendingRaidCapture = null;
   adventureBase.returnSolo(); saveStudentProfile();
+  renderStudentRaidBalls();
   maybeShowStudentGuide();
 };
 
@@ -919,16 +1029,17 @@ sendStudentSoloAnswer = function () {
       if(first)sendClassroomMessage(mqttStudentClient,'to_host',{type:'POKE_CAUGHT',studentId:myStudentId,name:myStudentName,pokeName:poke.name,stageId:stage.stageId});
     }else activeStudentProfile.captureSteps[poke.id]=steps;
     reward+=awardDailyStudyCorrect();
+    reward+=awardSoloStreakBall();
     saveStudentProfile(); updateStudentHeaderStats(); sendStudentPresence();
     if(steps>=2&&studentTrainingRaidId&&studentReady){reward+=' 레이드 문제로 돌아갑니다.';returnToPendingRaid();}
-  }else { sound.playError(); }
-  const wrongPenaltyNotice = correct ? '' : (typeof learningReviewMode !== 'undefined' && learningReviewMode ? ' 다시 도전해서 오답 복습을 완료해 보세요!' : ' ⏰ 1시간 안에 [오답 복습]에서 다시 맞히지 않으면 포켓몬이 사라져요!');
+  }else { sound.playError(); activeStudentProfile.soloStreak=0; saveStudentProfile(); renderStudentRaidBalls(); }
+  const wrongPenaltyNotice = correct ? '' : (typeof learningReviewMode !== 'undefined' && learningReviewMode ? ' 다시 도전해서 오답 복습을 완료해 보세요!' : ' ⏰ 1시간 안에 상단 [📓 오답노트]에서 다시 맞히지 않으면 포켓몬이 사라져요!');
   fb.textContent=(correct?'✓ 이해했어요! +30 XP.':'다시 생각해 봐요.')+' '+currentSoloQuiz.explanation+reward+wrongPenaltyNotice;
   soloCaptureBusy=true;
   renderReasonOptions('studentSoloOptions',currentSoloQuiz,soloQuizChoice,'chooseStudentSoloOption',true);
   if(currentSoloQuiz.kind!=='guided') [...(document.getElementById('studentSoloOptions').children||[])].forEach((button,index)=>{const cls=index===currentSoloQuiz.correct?'correct':index===soloQuizChoice?'incorrect':'';if(cls)button.classList.add(cls);});
   document.getElementById('studentSoloSubmit').textContent='다음 생각 문제 →';
-  document.getElementById('studentTrainingProgress').textContent='정답 2개마다 포획 · 같은 포켓몬 중복 2마리로 강화 · 오답 시 1시간 안에 [오답 복습]을 완료하세요';
+  document.getElementById('studentTrainingProgress').textContent='정답 2개마다 포획 · 같은 포켓몬 중복 2마리로 강화 · 틀린 문제는 상단 [📓 오답노트]에서 1시간 안에 복습하세요';
 };
 // Keep audio and the keyboard shortcut working after removing the toolbar buttons.
 toggleAudio = function () { sound.sfxMuted = !sound.sfxMuted; };
@@ -937,7 +1048,7 @@ toggleVoice = function () { voice.enabled = !voice.enabled; };
 // Intercept student shortcuts before the legacy numeric keypad handler.
 window.addEventListener('keydown',event=>{
   if(event.target?.classList?.contains('practice-input')){if(event.key==='Enter'){event.preventDefault();event.stopImmediatePropagation();if(new URLSearchParams(location.search).get('role')==='student')sendStudentSoloAnswer();else checkTeacherSoloOption();}return;}
-  if(new URLSearchParams(location.search).get('role')!=='student' || !studentReady || event.target?.closest?.('input, textarea, [contenteditable=true]'))return;
+  if(new URLSearchParams(location.search).get('role')!=='student' || (!studentReady && !(typeof freeStudyMode!=='undefined' && freeStudyMode)) || event.target?.closest?.('input, textarea, [contenteditable=true]'))return;
   if(document.getElementById('studentGuideModal')?.hidden===false){if(event.key==='Escape'||event.key==='Enter'){event.preventDefault();event.stopImmediatePropagation();closeStudentGuide();}return;}
   if(document.getElementById('studentMemoOverlay')?.hidden===false){if(event.key==='Escape'){event.preventDefault();event.stopImmediatePropagation();closeStudentMemo();}return;}
   if(event.key.toLowerCase()==='n'){event.preventDefault();event.stopImmediatePropagation();openStudentMemo();return;}

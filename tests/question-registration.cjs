@@ -4,7 +4,7 @@ const {chromium}=require(path.join(os.homedir(),'.cache/codex-runtimes/codex-pri
  const root=path.resolve(__dirname,'..'),temp=fs.mkdtempSync(path.join(os.tmpdir(),'pokemon-registration-'));
  let browser,server;
  try{
-  for(const f of ['index.html','포켓몬_소수의나눗셈.html','process-quizzes.js','guided-practice.js','classroom-adventure.js','classroom-courses.js','learning-records.js','course-library.js','adventure.css','question-manager.html','question-manager.js','question-manager.css','student.html','server.cjs'])fs.copyFileSync(path.join(root,f),path.join(temp,f));
+  for(const f of ['index.html','포켓몬_소수의나눗셈.html','process-quizzes.js','guided-practice.js','classroom-adventure.js','classroom-courses.js','learning-records.js','class-sync.js','teacher-gate.js','course-library.js','adventure.css','question-manager.html','question-manager.js','question-manager.css','student.html','server.cjs'])fs.copyFileSync(path.join(root,f),path.join(temp,f));
   fs.cpSync(path.join(root,'questions'),path.join(temp,'questions'),{recursive:true});
   fs.cpSync(path.join(root,'vendor'),path.join(temp,'vendor'),{recursive:true});
   const course={id:'science-test',subject:'과학',title:'6-2 · 등록 시험 단원',sections:[{id:1,title:'시험 묶음',quizzes:[{id:'science-test-q',stem:'등록 시험 질문',choices:['가','나','다','라'],correct:1,explanation:'검증용 해설',source:'교과서 10쪽'}]}]};
