@@ -249,7 +249,7 @@ const {createServer}=require('../server.cjs');
       creditVisible:!document.getElementById('typecastCredit').hidden,
       hasSpeechFallback:VoiceEngine.prototype.speak.toString().includes('SpeechSynthesis')
     }));
-    assert.equal(voiceAudit.count,130,'Typecast voice manifest loaded synchronously in browser');
+    assert.equal(voiceAudit.count,176,'Typecast voice manifest loaded synchronously in browser');
     assert.equal(voiceAudit.kko,'fb80bda32cd84770.wav');
     assert.equal(voiceAudit.gugu,'49dc05a47a40a286.wav');
     assert.equal(voiceAudit.creditVisible,true);

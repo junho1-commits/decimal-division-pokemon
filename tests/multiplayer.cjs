@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const {randomUUID,webcrypto} = require('node:crypto');
 const html = fs.readFileSync('index.html','utf8');
 const voiceManifestScript = fs.existsSync('assets/voice/manifest.js') ? fs.readFileSync('assets/voice/manifest.js','utf8') + '\n' : '';
-const script = voiceManifestScript + [...html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g)].map(m=>m[1]).join('\n') + '\n' + ['process-quizzes.js','guided-practice.js','classroom-adventure.js',...require('../questions/manifest.js').map(file=>'questions/'+file),'course-library.js','classroom-courses.js','learning-records.js','class-sync.js'].map(file=>fs.readFileSync(file,'utf8')).join('\n');
+const script = voiceManifestScript + [...html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g)].map(m=>m[1]).join('\n') + '\n' + ['process-quizzes.js','guided-practice.js','classroom-adventure.js',...require('../questions/manifest.js').map(file=>'questions/'+file),'course-library.js','classroom-courses.js','learning-records.js','class-sync.js','student-evolution.js'].map(file=>fs.readFileSync(file,'utf8')).join('\n');
 const clients=[], queue=[];
 let drop=()=>false;
 class Client {
@@ -51,7 +51,7 @@ assert.equal(students[0].el('studentGuideModal').hidden,true,'notice letter does
 host.run('startRaidBattle()');flush();assert.ok(students.every(c=>c.run('isStudentInRaid')));
 assert.ok(host.run('RAID_BOSSES[gameState.currentRaidBossIndex].phases.every(p=>p.choices.length===4 && !Object.hasOwn(p,"ansMain"))'),'raid phases ask for reasoning choices');
 const a=students[0];
-assert.equal(a.el('studentDexHeaderCount').textContent,'1/54');
+assert.equal(a.el('studentDexHeaderCount').textContent,'1/78','48 map + 19 evolution-family map + 10 raid bosses + Mew');
 a.run('openStudentDex()');assert.equal(a.el('studentDexModal').hidden,false);
 assert.match(a.el('studentDexGrid').innerHTML,/피카츄/);
 a.run('setStudentDexFilter("caught")');assert.doesNotMatch(a.el('studentDexGrid').innerHTML,/미발견/);
@@ -197,7 +197,7 @@ assert.ok(!html.includes('id="btnBgm"')&&!html.includes('id="btnVoice"')&&!html.
 assert.ok(!html.includes('SpeechSynthesisUtterance')&&!html.includes('speechSynthesis'),'no robotic browser speechSynthesis fallback');
 assert.equal(profileTab.run('sound.bgmMuted'),false);assert.equal(profileTab.run('voice.enabled'),true);
 if(fs.existsSync('assets/voice/manifest.json')) {
-  assert.equal(profileTab.run('Object.keys(voice.lines || {}).length'),130,'all 130 Typecast voice lines loaded synchronously');
+  assert.equal(profileTab.run('Object.keys(voice.lines || {}).length'),176,'all 176 Typecast voice lines loaded synchronously');
   const voiceCheckErrors=profileTab.run(`(() => {
     const missing=[], files=[];
     const lines=[
@@ -238,7 +238,7 @@ if(fs.existsSync('assets/voice/manifest.json')) {
 assert.ok(profileTab.run('Object.values(PROCESS_QUIZZES).every(bank=>bank.length>=40)'));
 assert.equal(profileTab.run('RAID_REASONING_QUIZZES.length'),22);
 profileTab.run('renderRaidBossChoices()');
-assert.equal((profileTab.el('raidBossChoice').innerHTML.match(/<option /g)||[]).length,13,'random (default) plus six legendary bosses each with normal and shiny choices');
+assert.equal((profileTab.el('raidBossChoice').innerHTML.match(/<option /g)||[]).length,21,'random (default) plus ten legendary bosses each with normal and shiny choices');
 assert.equal(profileTab.run('effectiveness("땅",483)'),1.5);
 assert.equal(profileTab.run('new Set(variedBattleQuizzes().map(q=>q.category)).size'),3,'each battle mixes three math question types');
 assert.ok(profileTab.run('Object.values(PROCESS_QUIZZES).flat().concat(RAID_REASONING_QUIZZES).every(q=>q.choices.length===4 && q.correct>=0 && q.correct<4 && new Set(q.choices).size===4)'));

@@ -1920,8 +1920,8 @@
   <!-- MQTT WebSocket 및 QR 라이브러리: 외부 서버 접속이 필요합니다. -->
   <script src="vendor/paho-mqtt-1.1.0.min.js"></script>
   <script src="vendor/qrcode-1.0.0.min.js"></script>
-  <script src="assets/voice/manifest.js?v=20261205-voice"></script>
-  <link rel="stylesheet" href="adventure.css?v=20261205-reviewtab">
+  <script src="assets/voice/manifest.js?v=20261216-evolution"></script>
+  <link rel="stylesheet" href="adventure.css?v=20261216-roommanage">
 </head>
 <body>
 
@@ -2335,6 +2335,9 @@
             <button class="quick-pill raid" onclick="startRaidBattle()">🔥보스 레이드</button>
           </div>
         </div>
+        <div class="footer-right">
+          <button type="button" class="room-manage-btn" id="roomManagerOpen" onclick="openRoomStudentManager()" title="현재 수업 방에 들어온 학생들의 포켓몬을 보거나 삭제·선물합니다">🎁 방 학생 관리 (<span id="roomManagerCount">0</span>명)</button>
+        </div>
       </footer>
 
     </div> <!-- #viewport -->
@@ -2507,7 +2510,7 @@
     <div id="studentDexModal" class="student-dex-overlay" role="dialog" aria-modal="true" aria-labelledby="studentDexTitle" hidden>
       <div class="student-dex-dialog">
         <div class="student-dex-heading">
-          <div><h2 id="studentDexTitle">📖 나의 포켓몬 도감</h2><p id="studentDexProgress">0 / 52마리 발견</p></div>
+          <div><h2 id="studentDexTitle">📖 나의 포켓몬 도감</h2><p id="studentDexProgress">0 / 78마리 발견</p></div>
           <button type="button" class="adventure-button" onclick="closeStudentDex()" aria-label="도감 닫기">닫기 ✕</button>
         </div>
         <div class="student-dex-filters" role="group" aria-label="도감 보기 방식">
@@ -2606,7 +2609,7 @@
         </div>
         <div style="display: flex; gap: 12px; font-size: 15px; font-weight: 800;">
           <span style="color: #facc15;" id="studentMyXP">⭐ 0 XP</span>
-          <span style="color: #4ade80;" id="studentMyCaught">🔴 도감 0/52</span>
+          <span style="color: #4ade80;" id="studentMyCaught">🔴 도감 0/78</span>
         </div>
       </div>
 
@@ -2619,6 +2622,19 @@
       </section><button type="button" class="pvp-menu-close" onclick="document.getElementById('studentPvpMenu').open=false">목록 닫기</button></details><button type="button" onclick="switchStudentProfile()">닉네임 바꾸기</button></div></div>
 
       <dialog id="studentPokemonDialog" class="student-pokemon-dialog" aria-label="내 포켓몬"><form method="dialog"><button class="adventure-button">닫기 ✕</button></form>      <section class="partner-collection"><h3>🎒 내 포켓몬</h3><p class="adventure-note">잡은 포켓몬을 선택하면 레이드·친구대전에 출전해요. 정답으로 모은 훈련 에너지로 강화할 수 있어요.</p><div id="studentCollection" class="partner-grid"></div></section></dialog>
+      <dialog id="studentEvolutionDialog" class="student-evolution-dialog" aria-labelledby="studentEvolutionTitle">
+        <div class="student-evolution-head"><h3 id="studentEvolutionTitle">✨ 진화 도전</h3><button type="button" class="adventure-button" onclick="closeStudentEvolution()" aria-label="진화 창 닫기">닫기 ✕</button></div>
+        <div id="studentEvolutionStage" class="student-evolution-stage"><img id="studentEvolutionImg" class="student-evolution-img" alt=""></div>
+        <p id="studentEvolutionStatus" class="student-evolution-status" role="status"></p>
+        <div id="studentEvolutionTargets" class="student-evolution-targets"></div>
+        <section id="studentEvolutionQuiz" class="student-evolution-quiz" hidden>
+          <p id="studentEvolutionStreak" class="student-evolution-streak"></p>
+          <p id="studentEvolutionQuestion" class="student-evolution-question"></p>
+          <div id="studentEvolutionOptions" class="reason-options"></div>
+          <p id="studentEvolutionFeedback" class="student-evolution-feedback" aria-live="polite"></p>
+          <button type="button" id="studentEvolutionSubmit" class="adventure-button student-evolution-submit" onclick="submitStudentEvolutionAnswer()">정답 확인</button>
+        </section>
+      </dialog>
       <div class="student-columns">
       <section class="student-context" aria-label="내 포켓몬과 학습 차시">
 
@@ -3011,7 +3027,10 @@
       <details class="saved-roster"><summary>📚 이전에 참여한 닉네임</summary><div id="savedClassRoster"></div></details>
       <!-- 접속한 학생 목록 칩 박스 -->
       <div style="margin-top: 14px; text-align: left;">
-        <div style="font-size: 15px; font-weight: 800; color: #94a3b8; margin-bottom: 6px;">참가한 학생 명단:</div>
+        <div class="room-roster-head">
+          <span>참가한 학생 명단 (누르면 삭제·선물):</span>
+          <button type="button" class="adventure-button room-roster-manage-btn" id="roomManagerFromModal" onclick="openRoomStudentManager()">🎁 방 학생 관리</button>
+        </div>
         <div id="connectedStudentChips" style="display: flex; flex-wrap: wrap; gap: 8px; max-height: 100px; overflow-y: auto; padding: 8px; background: rgba(15,23,42,0.6); border-radius: 10px; border: 1px solid rgba(255,255,255,0.1);">
           <span style="color: #64748b; font-size: 14px;">아직 참가한 학생이 없습니다. 학생 기기로 QR을 스캔하세요.</span>
         </div>
@@ -3499,6 +3518,42 @@
     };
     for (const stage of STAGES_DATA) stage.pokemons.push(...EXTRA_POKEMON_BY_STAGE[stage.stageId]);
 
+    // 진화 단계를 채우는 포켓몬 (2026-12). 학습 문제는 과목·단원 문제 은행에서 나오므로 계산식은 비워 둔다.
+    const EVOLUTION_FAMILY_POKEMON_BY_STAGE = {
+      1: [
+        {id:26,name:"라이츄",type:"전기",typeBg:"#ca8a04",cp:1450},
+        {id:656,name:"개구마르",type:"물",typeBg:"#0ea5e9",cp:450},
+        {id:349,name:"빈티나",type:"물",typeBg:"#a16207",cp:250}
+      ],
+      2: [
+        {id:82,name:"레어코일",type:"전기/강철",typeBg:"#64748b",cp:1700},
+        {id:246,name:"애버라스",type:"바위/땅",typeBg:"#65a30d",cp:600},
+        {id:371,name:"아공이",type:"드래곤",typeBg:"#0284c7",cp:650}
+      ],
+      3: [
+        {id:93,name:"고우스트",type:"고스트/독",typeBg:"#7c3aed",cp:1500},
+        {id:148,name:"신뇽",type:"드래곤",typeBg:"#4f46e5",cp:1550},
+        {id:443,name:"딥상어동",type:"드래곤/땅",typeBg:"#1d4ed8",cp:650}
+      ],
+      4: [
+        {id:444,name:"한바이트",type:"드래곤/땅",typeBg:"#1e40af",cp:1650},
+        {id:196,name:"에브이",type:"에스퍼",typeBg:"#c026d3",cp:2700},
+        {id:197,name:"블래키",type:"악",typeBg:"#334155",cp:2450}
+      ],
+      5: [
+        {id:281,name:"킬리아",type:"에스퍼/페어리",typeBg:"#db2777",cp:1200},
+        {id:247,name:"데기라스",type:"바위/땅",typeBg:"#64748b",cp:1500},
+        {id:657,name:"개굴반장",type:"물",typeBg:"#0284c7",cp:1300},
+        {id:470,name:"리피아",type:"풀",typeBg:"#16a34a",cp:2650}
+      ],
+      6: [
+        {id:372,name:"쉘곤",type:"드래곤",typeBg:"#94a3b8",cp:1500},
+        {id:471,name:"글레이시아",type:"얼음",typeBg:"#0891b2",cp:2750},
+        {id:700,name:"님피아",type:"페어리",typeBg:"#ec4899",cp:2700}
+      ]
+    };
+    for (const stage of STAGES_DATA) stage.pokemons.push(...EVOLUTION_FAMILY_POKEMON_BY_STAGE[stage.stageId].map(poke => ({...poke,question:'차시에 맞는 문제를 풀어 포획하세요.',formula:'',ansMain:''})));
+
     /* =========================================================
        B. 전설 레이드 보스 데이터 (뮤츠 & 레쿠쟈 - 실생활 문장제 5선)
        ========================================================= */
@@ -3574,12 +3629,22 @@
       {bossId:249,name:'루기아 (Lugia)',type:'에스퍼/비행',typeBg:'#64748b'},
       {bossId:250,name:'칠색조 (Ho-Oh)',type:'불꽃/비행',typeBg:'#ea580c'},
       {bossId:483,name:'디아루가 (Dialga)',type:'강철/드래곤',typeBg:'#2563eb'},
-      {bossId:484,name:'펄기아 (Palkia)',type:'물/드래곤',typeBg:'#be185d'}
+      {bossId:484,name:'펄기아 (Palkia)',type:'물/드래곤',typeBg:'#be185d'},
+      {bossId:487,name:'기라티나 (Giratina)',type:'고스트/드래곤',typeBg:'#4c1d95'},
+      {bossId:383,name:'그란돈 (Groudon)',type:'땅',typeBg:'#b91c1c'},
+      {bossId:382,name:'가이오가 (Kyogre)',type:'물',typeBg:'#1d4ed8'},
+      // 최종 보스: 선생님이 직접 골라야 등장하고 랜덤 선택에서는 나오지 않는다.
+      {bossId:493,name:'아르세우스 (Arceus)',type:'노말',typeBg:'#a16207',finalBoss:true}
     ].map(boss=>({...boss,maxHp:300,phases:RAID_BOSSES[0].phases.map(phase=>({...phase}))})));
     let raidShiny = false;
     function renderRaidBossChoices() {
       const select=document.getElementById('raidBossChoice');
-      select.innerHTML='<option value="random" selected>🎲 랜덤 (기본)</option>'+RAID_BOSSES.map((boss,index)=>'<option value="'+index+'">'+boss.name.split(' ')[0]+'</option><option value="'+index+'s">✨ 이로치 '+boss.name.split(' ')[0]+'</option>').join('');
+      select.innerHTML='<option value="random" selected>🎲 랜덤 (기본)</option>'+RAID_BOSSES.map((boss,index)=>{const label=boss.name.split(' ')[0]+(boss.finalBoss?' 👑 최종 보스':'');return '<option value="'+index+'">'+label+'</option><option value="'+index+'s">✨ 이로치 '+label+'</option>';}).join('');
+    }
+    // 랜덤 보스 후보: 최종 보스(아르세우스)는 빼고 고른다.
+    function randomRaidBossIndex(random=Math.random()) {
+      const pool=RAID_BOSSES.map((boss,index)=>index).filter(index=>!RAID_BOSSES[index].finalBoss);
+      return pool[Math.min(pool.length-1,Math.floor(random*pool.length))];
     }
 
     /* =========================================================
@@ -6229,11 +6294,12 @@
   </script>
   <script src="process-quizzes.js"></script>
   <script src="guided-practice.js?v=20261205-banner-hints"></script>
-  <script src="classroom-adventure.js?v=20261205-reviewtab"></script>
+  <script src="classroom-adventure.js?v=20261216-evolution"></script>
   <script src="questions/manifest.js?v=20261205-math6"></script><script src="questions/load.js?v=20261205-math6"></script>
   <script src="course-library.js?v=20261002-courses"></script>
   <script src="classroom-courses.js?v=20261205-stagetabs"></script>
   <script src="learning-records.js?v=20261205-reviewtab"></script>
-  <script src="class-sync.js?v=20261214-classsync"></script>
+  <script src="class-sync.js?v=20261216-roommanage"></script>
+  <script src="student-evolution.js?v=20261216-evolution"></script>
 </body>
 </html>

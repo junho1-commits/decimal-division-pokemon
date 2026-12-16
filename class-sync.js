@@ -101,6 +101,7 @@ function publishClassMessage(links, topic, text, retained = true) {
 function removeStudentPokemon(id) {
   const profile = activeStudentProfile;
   if (!profile || !studentCaughtList.includes(id)) return false;
+  if (typeof studentEvolutionSession !== 'undefined' && studentEvolutionSession?.fromId === id && typeof closeStudentEvolution === 'function') closeStudentEvolution();
   studentCaughtList.splice(studentCaughtList.indexOf(id), 1);
   for (const field of ['captureCounts', 'duplicates', 'power', 'training', 'captureSteps', 'captureEvidence', 'captureHistory']) if (profile[field]) delete profile[field][id];
   profile.shinyCaught = (profile.shinyCaught || []).filter(value => value !== id);
@@ -119,8 +120,12 @@ function applyOneClassCommand(cmd) {
   if (cmd.type === 'addPokemon') {
     if (!Number.isInteger(cmd.pokemonId) || !adventureCatalog.has(cmd.pokemonId)) return '';
     recordPokemonCapture(cmd.pokemonId);
+    if (cmd.shiny) {
+      if (!Array.isArray(profile.shinyCaught)) profile.shinyCaught = [];
+      if (!profile.shinyCaught.includes(cmd.pokemonId)) profile.shinyCaught.push(cmd.pokemonId);
+    }
     if (!selectedStudentPokemon) selectedStudentPokemon = cmd.pokemonId;
-    return '🎁 ' + pokemonLabel(cmd.pokemonId) + '을(를) 받았어요';
+    return '🎁 ' + (cmd.shiny ? '✨ 이로치 ' : '') + pokemonLabel(cmd.pokemonId) + '을(를) 받았어요';
   }
   if (cmd.type === 'removePokemon') {
     return removeStudentPokemon(cmd.pokemonId) ? '📤 ' + pokemonLabel(cmd.pokemonId) + '이(가) 도감에서 빠졌어요' : '';
@@ -369,8 +374,80 @@ joinClassroomBattle = function () {
   syncOriginalJoin.apply(this, arguments);
 };
 
-/* ---------- 교사: 학생 관리 ---------- */
-const teacherClass = { code: '', secrets: null, links: [], students: new Map(), cmds: {}, selected: '', token: 0, ready: false, notice: '' };
+/* ---------- 교사: 학생 관리 (실시간 방 학생 + 학급 코드) ---------- */
+const teacherClass = { mode: 'code', code: '', secrets: null, links: [], students: new Map(), cmds: {}, selected: '', token: 0, ready: false, notice: '' };
+const roomManager = { roomCode: '', cmds: {}, selected: '', bulkOpen: false, lastSignature: '' };
+function syncRoomManagerCode() {
+  const code = typeof hostRoomCode === 'string' ? hostRoomCode : '';
+  if (roomManager.roomCode !== code) {
+    roomManager.roomCode = code;
+    roomManager.cmds = {};
+    roomManager.selected = '';
+    roomManager.bulkOpen = false;
+    roomManager.lastSignature = '';
+  }
+}
+function updateRoomManagerBadge() {
+  const badge = document.getElementById('roomManagerCount');
+  if (badge) badge.textContent = String(typeof connectedStudents !== 'undefined' ? connectedStudents.size : 0);
+}
+function roomStudentRecord(s) {
+  const selectedName = s.selectedPokemon ? pokemonLabel(s.selectedPokemon) : '준비 중';
+  return {
+    name: s.name,
+    xp: safeXP(s.xp),
+    caught: Array.isArray(s.caught) ? s.caught : [],
+    counts: s.counts || {},
+    power: s.powers || {},
+    shiny: Array.isArray(s.shiny) ? s.shiny : (s.shinySelected && s.selectedPokemon ? [s.selectedPokemon] : []),
+    balls: s.balls || { great: 0, ultra: 0 },
+    tickets: safeXP(s.pvpTickets),
+    selectedName,
+    course: (typeof classroomCourse !== 'undefined' ? classroomCourse.subject + ' · ' + classroomCourse.title : ''),
+    at: s.lastSeen || Date.now()
+  };
+}
+function roomRenderSignature() {
+  const rows = typeof connectedStudents !== 'undefined'
+    ? [...connectedStudents.entries()].map(([id, s]) => [id, s.name, s.xp, s.selectedPokemon, s.caught, s.counts, s.powers, s.shiny, s.balls, s.pvpTickets, roomManager.cmds[id]?.length || 0])
+    : [];
+  return JSON.stringify({ code: roomManager.roomCode, selected: roomManager.selected, notice: teacherClass.notice, rows });
+}
+function sendRoomCommand(studentId, command, silent = false) {
+  syncRoomManagerCode();
+  if (typeof connectedStudents === 'undefined' || !connectedStudents.has(studentId)) return false;
+  const cmd = { ...command, id: 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7), at: Date.now() };
+  roomManager.cmds[studentId] = [...(roomManager.cmds[studentId] || []), cmd].slice(-50);
+  const sent = typeof sendClassroomMessage === 'function' && sendClassroomMessage(mqttHostClient, 'to_student/' + studentId, { type: 'ROOM_COMMANDS', cmds: roomManager.cmds[studentId] });
+  if (!sent) {
+    roomManager.cmds[studentId] = roomManager.cmds[studentId].filter(item => item.id !== cmd.id);
+    if (!silent) teacherClass.notice = '서버에 연결되지 않아 보내지 못했어요. 연결 상태를 확인한 뒤 다시 눌러 주세요.';
+  } else if (!silent) {
+    teacherClass.notice = '명령을 보냈어요. 학생 화면에 바로 적용돼요.';
+  }
+  if (!silent) renderClassManager();
+  return !!sent;
+}
+function sendRoomCommandToAll(command) {
+  syncRoomManagerCode();
+  const ids = typeof connectedStudents !== 'undefined' ? [...connectedStudents.keys()] : [];
+  let sentCount = 0;
+  for (const id of ids) if (sendRoomCommand(id, command, true)) sentCount++;
+  teacherClass.notice = sentCount
+    ? '방에 있는 학생 ' + sentCount + '명에게 선물을 보냈어요.'
+    : '선물을 보낼 수 있는 학생이 없거나 서버에 연결되지 않았어요.';
+  renderClassManager();
+  return sentCount;
+}
+function openRoomStudentManager(studentId = '') {
+  syncRoomManagerCode();
+  teacherClass.mode = 'room';
+  teacherClass.notice = '';
+  roomManager.selected = studentId && typeof connectedStudents !== 'undefined' && connectedStudents.has(studentId) ? studentId : '';
+  const panel = ensureClassManagerPanel();
+  panel.hidden = false;
+  renderClassManager();
+}
 function readTeacherClassStore() {
   try { const saved = JSON.parse(localStorage.getItem(TEACHER_CLASS_STORE) || 'null'); return saved && typeof saved === 'object' ? saved : {}; } catch (error) { return {}; }
 }
@@ -404,9 +481,12 @@ function ensureClassManagerPanel() {
   panel.innerHTML = '<div class="class-manager-box"><div class="class-manager-head"><h2>👩‍🎓 학생 관리</h2><button type="button" id="classManagerClose" class="adventure-button">닫기 ✕</button></div><div id="classManagerBody"></div></div>';
   document.body.appendChild(panel);
   document.getElementById('classManagerClose').addEventListener('click', closeClassManager);
+  panel.addEventListener('click', event => { if (event.target === panel) closeClassManager(); });
   return panel;
 }
 function openClassManager() {
+  teacherClass.mode = 'code';
+  teacherClass.notice = '';
   const panel = ensureClassManagerPanel();
   panel.hidden = false;
   const saved = readTeacherClassStore();
@@ -436,8 +516,9 @@ async function connectClassManager(rawCode) {
     if (previous && previous.at > data.at) return;
     teacherClass.students.set(key, data);
     pruneAppliedClassCommands(key, data);
-    saveTeacherClassCache(); renderClassManager();
-  }, () => { if (token === teacherClass.token) renderClassManager(); });
+    saveTeacherClassCache();
+    if (teacherClass.mode === 'code') renderClassManager();
+  }, () => { if (token === teacherClass.token && teacherClass.mode === 'code') renderClassManager(); });
   renderClassManager();
 }
 function disconnectClassManager() {
@@ -473,85 +554,274 @@ async function sendClassCommand(key, command) {
 function classPokemonRows(student) {
   return (student.caught || []).map(id => ({ id, name: pokemonLabel(id), count: Math.max(1, Number(student.counts?.[id]) || 1), shiny: (student.shiny || []).includes(id), power: Number(student.power?.[id]) || 0 }));
 }
+function classRewardPokemonOptionsHtml() {
+  // 선생님 보상 전용 포켓몬(뮤)을 목록 맨 위에 보여 준다.
+  const teacherOnly = new Set((typeof TEACHER_REWARD_POKEMON !== 'undefined' ? TEACHER_REWARD_POKEMON : []).map(p => p.id));
+  const rewardList = [...adventureCatalog.values()].sort((a, b) => Number(teacherOnly.has(b.id)) - Number(teacherOnly.has(a.id)));
+  return rewardList.map(p => '<option value="' + p.id + '">' + (teacherOnly.has(p.id) ? '✨ ' + escapeClassroomText(p.name) + ' (선생님 특별 보상)' : escapeClassroomText(p.name)) + '</option>').join('');
+}
 function renderClassManager() {
   const body = document.getElementById('classManagerBody');
-  if (!body || document.getElementById('classManagerPanel')?.hidden) return;
-  const saved = readTeacherClassStore();
-  const online = teacherClass.links.some(link => link.ok);
-  let html = '<section class="class-code-row"><label>학급 코드 <input id="classManagerCode" type="text" maxlength="24" autocomplete="off" value="' + escapeClassroomText(teacherClass.code || saved.code || '') + '" placeholder="4~24자 글자·숫자"></label>' +
-    '<button type="button" class="adventure-button" id="classManagerConnect">연결</button><button type="button" class="adventure-button" id="classManagerNewCode">새 코드 만들기</button>' +
-    '<span class="class-link-state">' + (teacherClass.secrets ? (online ? '🟢 서버 연결됨' : '🟡 서버 연결 중…') : '코드를 입력하고 연결하세요') + '</span></section>';
-  if (teacherClass.notice) html += '<p class="class-notice" role="status">' + escapeClassroomText(teacherClass.notice) + '</p>';
-  if (teacherClass.secrets) {
-    const shareUrl = new URL('student.html', location.href); shareUrl.search = ''; shareUrl.hash = ''; shareUrl.searchParams.set('class', teacherClass.code);
-    html += '<p class="class-share">학생에게 알려 줄 주소: <input id="classShareUrl" readonly value="' + escapeClassroomText(shareUrl.href) + '"><button type="button" class="adventure-button" id="classShareCopy">복사</button></p>' +
-      '<p class="class-help">이 주소로 들어오면 학급 코드가 자동으로 들어가요. 학생이 이름을 적고 학습을 시작하면 아래에 나타납니다. 코드를 아는 사람만 볼 수 있도록 암호화되어 있어요.</p>';
-    const selected = teacherClass.students.get(teacherClass.selected);
-    html += selected ? renderClassStudentDetail(teacherClass.selected, selected) : renderClassStudentTable();
+  if (!body || document.getElementById('classManagerPanel')?.hidden !== false) return;
+  syncRoomManagerCode();
+  const roomCount = typeof connectedStudents !== 'undefined' ? connectedStudents.size : 0;
+  let html = '<div class="class-mode-tabs" role="tablist" aria-label="학생 관리 방식">' +
+    '<button type="button" id="classTabRoom" role="tab" aria-selected="' + (teacherClass.mode === 'room') + '">🏫 현재 방 학생 (' + roomCount + '명)</button>' +
+    '<button type="button" id="classTabCode" role="tab" aria-selected="' + (teacherClass.mode === 'code') + '">🔑 학급 코드 (혼자 학습)</button></div>';
+  if (teacherClass.mode === 'room') {
+    const online = typeof hostReady !== 'undefined' && hostReady;
+    html += '<section class="class-code-row"><span class="class-link-state">방 코드 <b>' + escapeClassroomText(roomManager.roomCode || '-') + '</b> · ' +
+      (online ? '🟢 실시간 연결됨' : '🟡 서버 연결 중…') + ' · 접속 ' + roomCount + '명</span>' +
+      '<button type="button" class="adventure-button" id="roomShowQr">📡 방 코드·QR 보기</button></section>';
+    if (teacherClass.notice) html += '<p class="class-notice" role="status">' + escapeClassroomText(teacherClass.notice) + '</p>';
+    const rawSelected = roomManager.selected && typeof connectedStudents !== 'undefined' ? connectedStudents.get(roomManager.selected) : null;
+    html += rawSelected ? renderClassStudentDetail(roomManager.selected, roomStudentRecord(rawSelected), 'room') : renderRoomStudentTable();
+    roomManager.lastSignature = roomRenderSignature();
+  } else {
+    const saved = readTeacherClassStore();
+    const online = teacherClass.links.some(link => link.ok);
+    html += '<section class="class-code-row"><label>학급 코드 <input id="classManagerCode" type="text" maxlength="24" autocomplete="off" value="' + escapeClassroomText(teacherClass.code || saved.code || '') + '" placeholder="4~24자 글자·숫자"></label>' +
+      '<button type="button" class="adventure-button" id="classManagerConnect">연결</button><button type="button" class="adventure-button" id="classManagerNewCode">새 코드 만들기</button>' +
+      '<span class="class-link-state">' + (teacherClass.secrets ? (online ? '🟢 서버 연결됨' : '🟡 서버 연결 중…') : '코드를 입력하고 연결하세요') + '</span></section>';
+    if (teacherClass.notice) html += '<p class="class-notice" role="status">' + escapeClassroomText(teacherClass.notice) + '</p>';
+    if (teacherClass.secrets) {
+      const shareUrl = new URL('student.html', location.href); shareUrl.search = ''; shareUrl.hash = ''; shareUrl.searchParams.set('class', teacherClass.code);
+      html += '<p class="class-share">학생에게 알려 줄 주소: <input id="classShareUrl" readonly value="' + escapeClassroomText(shareUrl.href) + '"><button type="button" class="adventure-button" id="classShareCopy">복사</button></p>' +
+        '<p class="class-help">이 주소로 들어오면 학급 코드가 자동으로 들어가요. 학생이 이름을 적고 학습을 시작하면 아래에 나타납니다. 코드를 아는 사람만 볼 수 있도록 암호화되어 있어요.</p>';
+      const selected = teacherClass.students.get(teacherClass.selected);
+      html += selected ? renderClassStudentDetail(teacherClass.selected, selected, 'code') : renderClassStudentTable();
+    }
   }
   // 새 학생 기록이 도착해 화면을 다시 그려도, 선생님이 입력 중이던 값과 커서는 그대로 둔다.
   const focusedId = body.contains(document.activeElement) ? document.activeElement.id : '';
   body.innerHTML = html;
-  for (const [id, value] of Object.entries(classManagerDrafts)) { const field = body.querySelector('#' + id); if (field) field.value = value; }
-  body.querySelectorAll('input[id]:not([readonly]), select[id]').forEach(field => field.addEventListener('input', () => { classManagerDrafts[field.id] = field.value; }));
+  for (const [id, value] of Object.entries(classManagerDrafts)) {
+    const field = body.querySelector('#' + id);
+    if (!field) continue;
+    if (field.type === 'checkbox') field.checked = !!value;
+    else field.value = value;
+  }
+  body.querySelectorAll('input[id]:not([readonly]), select[id]').forEach(field => {
+    const saveDraft = () => { classManagerDrafts[field.id] = field.type === 'checkbox' ? field.checked : field.value; };
+    field.addEventListener('input', saveDraft);
+    field.addEventListener('change', saveDraft);
+  });
+  const bulkEl = body.querySelector('.room-bulk-gift');
+  if (bulkEl) bulkEl.addEventListener('toggle', () => { roomManager.bulkOpen = bulkEl.open; });
   if (focusedId) body.querySelector('#' + focusedId)?.focus();
   bindClassManagerEvents(body);
 }
 const classManagerDrafts = {};
+function renderRoomStudentTable() {
+  const entries = typeof connectedStudents !== 'undefined' ? [...connectedStudents.entries()] : [];
+  const rows = entries.sort((a, b) => a[1].name.localeCompare(b[1].name, 'ko', { numeric: true }));
+  if (!rows.length) return '<p class="class-empty">아직 방에 들어온 학생이 없어요. 학생이 방 코드(' + escapeClassroomText(roomManager.roomCode || '-') + ')로 입장하면 여기에서 캐릭터를 삭제하거나 선물할 수 있어요.</p>';
+  const options = classRewardPokemonOptionsHtml();
+  return '<table class="class-table"><thead><tr><th>번호·이름</th><th>레벨</th><th>보유 포켓몬</th><th class="class-col-opt">출전 포켓몬</th><th class="class-col-opt">대기 명령</th><th></th></tr></thead><tbody>' +
+    rows.map(([key, s]) => {
+      const partner = s.selectedPokemon ? pokemonLabel(s.selectedPokemon) : '준비 중';
+      const pending = (roomManager.cmds[key] || []).length;
+      return '<tr><td>' + escapeClassroomText(s.name) + '</td><td>Lv.' + classStudentLevel(s.xp) + '</td><td>' + (s.caught || []).length + '마리</td><td class="class-col-opt">' + escapeClassroomText(partner) + '</td><td class="class-col-opt">' + (pending ? pending + '건' : '-') +
+        '</td><td><button type="button" class="adventure-button room-open" data-key="' + escapeClassroomText(key) + '">삭제·선물</button></td></tr>';
+    }).join('') + '</tbody></table>' +
+    '<details class="room-bulk-gift"' + (roomManager.bulkOpen ? ' open' : '') + '><summary>🎉 방에 있는 학생 ' + rows.length + '명 모두에게 한 번에 선물하기</summary>' +
+    '<div class="class-reward-grid">' +
+    '<label>XP <input type="number" id="roomBulkXp" min="1" max="100000" value="300"></label><button type="button" class="adventure-button room-bulk-give" data-give="xp">모두에게 XP 주기</button>' +
+    '<label>포켓몬 <select id="roomBulkPokemon">' + options + '</select><span class="class-shiny-wrap"><input type="checkbox" id="roomBulkShiny"> ✨ 이로치로 선물</span></label><button type="button" class="adventure-button room-bulk-give" data-give="pokemon">모두에게 포켓몬 주기</button>' +
+    '<label>볼 <select id="roomBulkBall"><option value="great">🔵 슈퍼볼</option><option value="ultra">🟡 하이퍼볼</option></select> <input type="number" id="roomBulkBallCount" min="1" max="20" value="1"></label><button type="button" class="adventure-button room-bulk-give" data-give="ball">모두에게 볼 주기</button>' +
+    '<label>대전권 <input type="number" id="roomBulkTickets" min="1" max="20" value="1"></label><button type="button" class="adventure-button room-bulk-give" data-give="tickets">모두에게 대전권 주기</button></div></details>';
+}
 function renderClassStudentTable() {
   const rows = [...teacherClass.students.entries()].sort((a, b) => a[1].name.localeCompare(b[1].name, 'ko', { numeric: true }));
   if (!rows.length) return '<p class="class-empty">아직 올라온 학생 기록이 없어요. 학생이 위 주소로 들어와 혼자 학습을 시작하면 나타납니다.</p>';
-  return '<table class="class-table"><thead><tr><th>번호·이름</th><th>레벨</th><th>포켓몬</th><th>정답률</th><th>최근 접속</th><th>대기 명령</th><th></th></tr></thead><tbody>' +
+  return '<table class="class-table"><thead><tr><th>번호·이름</th><th>레벨</th><th>포켓몬</th><th class="class-col-opt">정답률</th><th>최근 접속</th><th class="class-col-opt">대기 명령</th><th></th></tr></thead><tbody>' +
     rows.map(([key, s]) => {
       const rate = s.stats?.total ? Math.round(100 * s.stats.correct / s.stats.total) + '% (' + s.stats.total + '문제)' : '-';
       const pending = (teacherClass.cmds[key] || []).length;
-      return '<tr><td>' + escapeClassroomText(s.name) + '</td><td>Lv.' + classStudentLevel(s.xp) + '</td><td>' + (s.caught || []).length + '마리</td><td>' + rate + '</td><td>' + formatClassAge(s.at) + '</td><td>' + (pending ? pending + '건' : '-') +
+      return '<tr><td>' + escapeClassroomText(s.name) + '</td><td>Lv.' + classStudentLevel(s.xp) + '</td><td>' + (s.caught || []).length + '마리</td><td class="class-col-opt">' + rate + '</td><td>' + formatClassAge(s.at) + '</td><td class="class-col-opt">' + (pending ? pending + '건' : '-') +
         '</td><td><button type="button" class="adventure-button class-open" data-key="' + key + '">관리</button></td></tr>';
     }).join('') + '</tbody></table>';
 }
-function renderClassStudentDetail(key, s) {
+function renderClassStudentDetail(key, s, mode = 'code') {
   const pokemon = classPokemonRows(s);
-  const pending = teacherClass.cmds[key] || [];
-  const options = [...adventureCatalog.values()].map(p => '<option value="' + p.id + '">' + escapeClassroomText(p.name) + '</option>').join('');
+  const pending = mode === 'room' ? (roomManager.cmds[key] || []) : (teacherClass.cmds[key] || []);
+  const options = classRewardPokemonOptionsHtml();
+  const statusLine = mode === 'room'
+    ? '실시간 방 접속 중 · ' + escapeClassroomText(s.course || '') + ' · 출전: ' + escapeClassroomText(s.selectedName || '준비 중') + ' · 슈퍼볼 ' + (s.balls?.great || 0) + ' · 하이퍼볼 ' + (s.balls?.ultra || 0) + ' · 대전권 ' + (s.tickets || 0) + '장'
+    : '마지막 기록 ' + formatClassAge(s.at) + ' · ' + escapeClassroomText(s.course || '') + ' · 슈퍼볼 ' + (s.balls?.great || 0) + ' · 하이퍼볼 ' + (s.balls?.ultra || 0) + ' · 대전권 ' + (s.tickets || 0) + '장';
   return '<section class="class-detail"><div class="class-detail-head"><button type="button" class="adventure-button" id="classBack">← 목록</button><h3>' + escapeClassroomText(s.name) + ' · Lv.' + classStudentLevel(s.xp) + ' · ' + s.xp + ' XP</h3></div>' +
-    '<p class="class-help">마지막 기록 ' + formatClassAge(s.at) + ' · ' + escapeClassroomText(s.course || '') + ' · 슈퍼볼 ' + (s.balls?.great || 0) + ' · 하이퍼볼 ' + (s.balls?.ultra || 0) + ' · 대전권 ' + (s.tickets || 0) + '장</p>' +
+    '<p class="class-help">' + statusLine + '</p>' +
     '<h4>내 포켓몬 ' + pokemon.length + '마리</h4>' +
     (pokemon.length ? '<div class="class-pokemon-grid">' + pokemon.map(p => '<div class="class-pokemon"><img src="' + getPokemonArtworkUrl(p.id, p.shiny) + '" alt="" loading="lazy"><strong>' + escapeClassroomText(p.name) + (p.shiny ? ' ✨' : '') + '</strong><small>보유 ' + p.count + '마리' + (p.power ? ' · 강화 +' + p.power : '') + '</small>' +
       '<button type="button" class="class-remove" data-id="' + p.id + '">삭제</button></div>').join('') + '</div>' : '<p class="class-empty">잡은 포켓몬이 없어요.</p>') +
     '<h4>보상 보내기</h4><div class="class-reward-grid">' +
     '<label>XP <input type="number" id="classRewardXp" min="1" max="100000" value="300"></label><button type="button" class="adventure-button class-give" data-give="xp">XP 주기</button>' +
-    '<label>포켓몬 <select id="classRewardPokemon">' + options + '</select></label><button type="button" class="adventure-button class-give" data-give="pokemon">포켓몬 주기</button>' +
+    '<label>포켓몬 <select id="classRewardPokemon">' + options + '</select><span class="class-shiny-wrap"><input type="checkbox" id="classRewardShiny"> ✨ 이로치로 선물</span></label><button type="button" class="adventure-button class-give" data-give="pokemon">포켓몬 주기</button>' +
     '<label>볼 <select id="classRewardBall"><option value="great">🔵 슈퍼볼</option><option value="ultra">🟡 하이퍼볼</option></select> <input type="number" id="classRewardBallCount" min="1" max="20" value="1"></label><button type="button" class="adventure-button class-give" data-give="ball">볼 주기</button>' +
     '<label>대전권 <input type="number" id="classRewardTickets" min="1" max="20" value="1"></label><button type="button" class="adventure-button class-give" data-give="tickets">대전권 주기</button></div>' +
     (pending.length ? '<h4>아직 적용되지 않은 명령 ' + pending.length + '건</h4><ul class="class-pending">' + pending.map(cmd => '<li>' + escapeClassroomText(describeClassCommand(cmd)) + '</li>').join('') + '</ul>' : '') + '</section>';
 }
 function describeClassCommand(cmd) {
   if (cmd.type === 'giveXp') return 'XP ' + cmd.amount + ' 주기';
-  if (cmd.type === 'addPokemon') return pokemonLabel(cmd.pokemonId) + ' 주기';
+  if (cmd.type === 'addPokemon') return (cmd.shiny ? '✨ 이로치 ' : '') + pokemonLabel(cmd.pokemonId) + ' 선물';
   if (cmd.type === 'removePokemon') return pokemonLabel(cmd.pokemonId) + ' 삭제';
   if (cmd.type === 'giveBall') return (cmd.ball === 'great' ? '슈퍼볼 ' : '하이퍼볼 ') + cmd.amount + '개 주기';
   if (cmd.type === 'giveTickets') return '대전권 ' + cmd.amount + '장 주기';
   return '명령';
 }
+function buildRewardCommand(body, kind, prefix) {
+  const num = id => Math.max(1, Math.floor(Number(body.querySelector('#' + id).value) || 0));
+  if (kind === 'xp') return { type: 'giveXp', amount: Math.min(100000, num(prefix + 'Xp')) };
+  if (kind === 'pokemon') return { type: 'addPokemon', pokemonId: Number(body.querySelector('#' + prefix + 'Pokemon').value), shiny: !!body.querySelector('#' + prefix + 'Shiny')?.checked };
+  if (kind === 'ball') return { type: 'giveBall', ball: body.querySelector('#' + prefix + 'Ball').value, amount: Math.min(20, num(prefix + 'BallCount')) };
+  if (kind === 'tickets') return { type: 'giveTickets', amount: Math.min(20, num(prefix + 'Tickets')) };
+  return null;
+}
 function bindClassManagerEvents(body) {
   const on = (id, fn) => { const el = body.querySelector('#' + id); if (el) el.addEventListener('click', fn); };
+  on('classTabRoom', () => { teacherClass.mode = 'room'; teacherClass.notice = ''; renderClassManager(); });
+  on('classTabCode', () => {
+    teacherClass.mode = 'code'; teacherClass.notice = '';
+    const saved = readTeacherClassStore();
+    if (saved.code && !teacherClass.secrets) connectClassManager(saved.code);
+    else renderClassManager();
+  });
+  on('roomShowQr', () => { closeClassManager(); if (typeof openMultiplayerModal === 'function') openMultiplayerModal(); });
   on('classManagerConnect', () => { const value = body.querySelector('#classManagerCode').value; delete classManagerDrafts.classManagerCode; connectClassManager(value); });
   on('classManagerNewCode', () => { const field = body.querySelector('#classManagerCode'); field.value = classManagerDrafts.classManagerCode = newClassCode(); });
   on('classShareCopy', async () => { const field = body.querySelector('#classShareUrl'); try { await navigator.clipboard.writeText(field.value); teacherClass.notice = '주소를 복사했어요.'; } catch (error) { field.select(); teacherClass.notice = '주소를 선택했어요. Ctrl+C로 복사하세요.'; } renderClassManager(); });
-  on('classBack', () => { teacherClass.selected = ''; renderClassManager(); });
+  on('classBack', () => {
+    if (teacherClass.mode === 'room') roomManager.selected = '';
+    else teacherClass.selected = '';
+    teacherClass.notice = '';
+    renderClassManager();
+  });
+  body.querySelectorAll('.room-open').forEach(button => button.addEventListener('click', () => { roomManager.selected = button.dataset.key; teacherClass.notice = ''; renderClassManager(); }));
   body.querySelectorAll('.class-open').forEach(button => button.addEventListener('click', () => { teacherClass.selected = button.dataset.key; teacherClass.notice = ''; renderClassManager(); }));
   body.querySelectorAll('.class-remove').forEach(button => button.addEventListener('click', () => {
-    const id = Number(button.dataset.id), student = teacherClass.students.get(teacherClass.selected);
-    if (!student || !confirm(student.name + ' 학생의 ' + pokemonLabel(id) + '을(를) 삭제할까요?\n보유 수와 강화 기록도 함께 사라져요.')) return;
-    sendClassCommand(teacherClass.selected, { type: 'removePokemon', pokemonId: id });
+    const id = Number(button.dataset.id);
+    if (teacherClass.mode === 'room') {
+      const student = typeof connectedStudents !== 'undefined' ? connectedStudents.get(roomManager.selected) : null;
+      if (!student || !confirm(student.name + ' 학생의 ' + pokemonLabel(id) + '을(를) 삭제할까요?\n보유 수와 강화 기록도 함께 사라져요.')) return;
+      sendRoomCommand(roomManager.selected, { type: 'removePokemon', pokemonId: id });
+    } else {
+      const student = teacherClass.students.get(teacherClass.selected);
+      if (!student || !confirm(student.name + ' 학생의 ' + pokemonLabel(id) + '을(를) 삭제할까요?\n보유 수와 강화 기록도 함께 사라져요.')) return;
+      sendClassCommand(teacherClass.selected, { type: 'removePokemon', pokemonId: id });
+    }
   }));
   body.querySelectorAll('.class-give').forEach(button => button.addEventListener('click', () => {
-    const key = teacherClass.selected, kind = button.dataset.give, num = id => Math.max(1, Math.floor(Number(body.querySelector('#' + id).value) || 0));
-    if (kind === 'xp') sendClassCommand(key, { type: 'giveXp', amount: Math.min(100000, num('classRewardXp')) });
-    else if (kind === 'pokemon') sendClassCommand(key, { type: 'addPokemon', pokemonId: Number(body.querySelector('#classRewardPokemon').value) });
-    else if (kind === 'ball') sendClassCommand(key, { type: 'giveBall', ball: body.querySelector('#classRewardBall').value, amount: Math.min(20, num('classRewardBallCount')) });
-    else if (kind === 'tickets') sendClassCommand(key, { type: 'giveTickets', amount: Math.min(20, num('classRewardTickets')) });
+    const cmd = buildRewardCommand(body, button.dataset.give, 'classReward');
+    if (!cmd) return;
+    if (teacherClass.mode === 'room') sendRoomCommand(roomManager.selected, cmd);
+    else sendClassCommand(teacherClass.selected, cmd);
   }));
+  body.querySelectorAll('.room-bulk-give').forEach(button => button.addEventListener('click', () => {
+    const cmd = buildRewardCommand(body, button.dataset.give, 'roomBulk');
+    if (cmd) sendRoomCommandToAll(cmd);
+  }));
+}
+/* ---------- 실시간 방 학생·교사 통신 연결 ---------- */
+if (typeof sendClassroomMessage === 'function') {
+  const roomOriginalSend = sendClassroomMessage;
+  sendClassroomMessage = function (client, suffix, payload) {
+    if (payload?.type === 'JOIN' && activeStudentProfile) {
+      const counts = {}, powers = {};
+      for (const id of studentCaughtList) {
+        counts[id] = captureCount(id);
+        const power = Math.max(0, Math.min(MAX_POKEMON_POWER, Math.floor(Number(activeStudentProfile.power?.[id]) || 0)));
+        if (power > 0) powers[id] = power;
+      }
+      payload = {
+        ...payload,
+        counts,
+        powers,
+        shiny: (activeStudentProfile.shinyCaught || []).filter(id => studentCaughtList.includes(id)),
+        balls: { great: safeXP(activeStudentProfile.raidBalls?.great), ultra: safeXP(activeStudentProfile.raidBalls?.ultra) },
+        appliedCmds: Array.isArray(activeStudentProfile.appliedCmds) ? activeStudentProfile.appliedCmds.slice(-50) : []
+      };
+    }
+    return roomOriginalSend(client, suffix, payload);
+  };
+}
+if (typeof handleHostIncomingMessage === 'function') {
+  const roomOriginalHostIncoming = handleHostIncomingMessage;
+  handleHostIncomingMessage = function (data) {
+    roomOriginalHostIncoming(data);
+    if (data?.type !== 'JOIN' || typeof connectedStudents === 'undefined') return;
+    const student = connectedStudents.get(data.studentId);
+    if (!student) return;
+    syncRoomManagerCode();
+    const caughtSet = new Set(student.caught || []);
+    const counts = {}, powers = {};
+    for (const id of caughtSet) {
+      counts[id] = Math.max(1, safeXP(data.counts?.[id]));
+      const power = Math.max(0, Math.min(MAX_POKEMON_POWER, Math.floor(Number(data.powers?.[id]) || 0)));
+      if (power > 0) powers[id] = power;
+    }
+    const shiny = Array.isArray(data.shiny) ? [...new Set(data.shiny.filter(id => caughtSet.has(id)))] : [];
+    if (student.shinySelected && student.selectedPokemon && !shiny.includes(student.selectedPokemon)) shiny.push(student.selectedPokemon);
+    const appliedCmds = Array.isArray(data.appliedCmds) ? data.appliedCmds.filter(id => typeof id === 'string' && id.length <= 60).slice(-100) : [];
+    student.counts = counts;
+    student.powers = powers;
+    student.shiny = shiny;
+    student.balls = { great: Math.min(99, safeXP(data.balls?.great)), ultra: Math.min(99, safeXP(data.balls?.ultra)) };
+    student.appliedCmds = appliedCmds;
+    const pending = roomManager.cmds[data.studentId];
+    if (Array.isArray(pending) && pending.length) {
+      const applied = new Set(appliedCmds);
+      const remain = pending.filter(cmd => !applied.has(cmd.id));
+      roomManager.cmds[data.studentId] = remain;
+      if (remain.length && typeof mqttHostClient !== 'undefined' && mqttHostClient?.isConnected()) {
+        sendClassroomMessage(mqttHostClient, 'to_student/' + data.studentId, { type: 'ROOM_COMMANDS', cmds: remain });
+      }
+    }
+    updateRoomManagerBadge();
+    if (document.getElementById('classManagerPanel')?.hidden === false && teacherClass.mode === 'room') {
+      const sig = roomRenderSignature();
+      if (sig !== roomManager.lastSignature) renderClassManager();
+    }
+  };
+}
+if (typeof handleStudentIncomingData === 'function') {
+  const roomOriginalStudentIncoming = handleStudentIncomingData;
+  handleStudentIncomingData = function (data) {
+    if (data?.type === 'ROOM_COMMANDS' && Array.isArray(data.cmds)) {
+      applyClassCommands(data.cmds);
+      if (data.cmds.length && typeof sendStudentPresence === 'function' && mqttStudentClient?.isConnected()) sendStudentPresence();
+      return;
+    }
+    roomOriginalStudentIncoming(data);
+  };
+}
+if (typeof updateConnectedStudentsUI === 'function') {
+  const roomOriginalUpdateConnectedUI = updateConnectedStudentsUI;
+  updateConnectedStudentsUI = function () {
+    roomOriginalUpdateConnectedUI();
+    updateRoomManagerBadge();
+    const el = document.getElementById('connectedStudentChips');
+    if (el && typeof connectedStudents !== 'undefined' && connectedStudents.size) {
+      el.innerHTML = [...connectedStudents.entries()].map(([id, s]) => {
+        const partner = adventureCatalog.get(s.selectedPokemon)?.name || '포획 준비';
+        const count = Array.isArray(s.caught) ? s.caught.length : 0;
+        return '<button type="button" class="student-chip room-student-chip" onclick="openRoomStudentManager(' + JSON.stringify(id).replace(/"/g, '&quot;') + ')">🟢 ' +
+          escapeClassroomText(s.name) + ' · ' + escapeClassroomText(partner) + ' (' + count + '마리) <span>관리</span></button>';
+      }).join('');
+    }
+    if (document.getElementById('classManagerPanel')?.hidden === false && teacherClass.mode === 'room') {
+      if (roomManager.selected && !connectedStudents.has(roomManager.selected)) {
+        roomManager.selected = '';
+        teacherClass.notice = '선택한 학생의 연결이 잠시 끊어져 목록으로 돌아왔어요.';
+      }
+      const sig = roomRenderSignature();
+      if (sig !== roomManager.lastSignature) renderClassManager();
+    }
+  };
+}
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+  window.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && document.getElementById('classManagerPanel')?.hidden === false) closeClassManager();
+  });
 }
 function installClassSync() {
   const params = new URLSearchParams(location.search);
@@ -567,6 +837,7 @@ function installClassSync() {
       button.addEventListener('click', openClassManager);
       nav.insertBefore(button, nav.firstChild);
     }
+    updateRoomManagerBadge();
   }
 }
 try { installClassSync(); } catch (error) { console.warn('class sync install failed', error); }
