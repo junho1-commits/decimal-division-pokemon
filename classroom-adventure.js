@@ -291,16 +291,28 @@ function throwStudentRaidBall(ballType = 'regular', roll = Math.random()) {
   const capture = pendingRaidCapture;
   pendingRaidCapture = null;
   const msg = resolveStudentRaidCapture(capture.raidId, capture.bossId, roll, capture.shiny, type);
+  const caught = /포획 성공|추가 포획/.test(msg);
+  showStudentRaidCaptureResult(capture, caught, msg);
   if (msg.includes('빠져나왔어요')) {
     sound.playBreakout();
     playStudentPokemonVoice('앗! 볼에서 빠져나왔다!');
   } else {
     sound.playCatchSuccess();
   }
-  const resultEl = document.getElementById('studentRaidCaptureResult');
-  if (resultEl) resultEl.textContent = msg;
   saveStudentProfile(); updateStudentHeaderStats(); renderStudentRaidBalls();
   return msg;
+}
+// 포획 결과를 한눈에: 보스 그림 + 큰 글씨(성공/놓침) + 자세한 설명, 화면 아래 알림도 함께 띄운다.
+function showStudentRaidCaptureResult(capture, caught, msg) {
+  const resultEl = document.getElementById('studentRaidCaptureResult');
+  const name = adventureCatalog.get(capture.bossId)?.name || '전설의 포켓몬';
+  if (resultEl) {
+    resultEl.className = 'raid-capture-result ' + (caught ? 'is-caught' : 'is-missed');
+    resultEl.innerHTML = '<img class="raid-capture-img" alt="" src="' + getPokemonArtworkUrl(capture.bossId, !!capture.shiny) + '">' +
+      '<strong class="raid-capture-headline">' + (caught ? '🎉 ' + escapeClassroomText(name) + ' 포획 성공!' : '💨 앗, ' + escapeClassroomText(name) + '을(를) 놓쳤어요!') + '</strong>' +
+      '<span>' + escapeClassroomText(msg) + (caught ? ' 📖 내 도감에서 확인할 수 있어요.' : ' 다음 레이드에서 다시 도전해요!') + '</span>';
+  }
+  if (typeof classToast === 'function') classToast((caught ? '🎉 ' + name + ' 포획 성공!' : '💨 ' + name + '을(를) 놓쳤어요.'));
 }
 function renderSavedStudentProfiles() {
   const names = savedProfileNames();
@@ -681,7 +693,9 @@ openMultiplayerModal = function () { adventureBase.modal(); renderSavedClassRost
 startRaidBattle = function () {
   sound.init(); sound.startBGM();
   gameState.isRaidMode = true;
-  const bossChoice=String(document.getElementById('raidBossChoice').value||'0');
+  let bossChoice=String(document.getElementById('raidBossChoice')?.value||'random');
+  // 기본값은 랜덤: 교사가 고르지 않으면 보스를 무작위로 정한다.
+  if(bossChoice==='random') bossChoice=String(Math.floor(Math.random()*RAID_BOSSES.length));
   const bossIndex=Number.parseInt(bossChoice,10);
   gameState.currentRaidBossIndex=Number.isInteger(bossIndex)&&bossIndex>=0&&bossIndex<RAID_BOSSES.length?bossIndex:0;
   raidShiny=bossChoice.endsWith('s');
@@ -857,7 +871,20 @@ handleStudentIncomingData = function (data) {
     return;
   }
   if (data.type === 'RAID_START') {
-    if (data.finished && rewardedRaids.has(data.raidId)) { studentClosedRaidId = data.raidId; pendingNextRaidProblem = null; if (isStudentInRaid) adventureBase.returnSolo(); return; }
+    if (data.finished && rewardedRaids.has(data.raidId)) {
+      pendingNextRaidProblem = null;
+      // 토벌 후에도 교사 화면은 '끝난 레이드' 상태를 계속 다시 보낸다.
+      // 볼 선택창이 열려 있거나 아직 볼을 던지지 않았으면 화면을 닫지 않는다. (학생이 '돌아가기'를 누르거나 교사가 레이드를 끝낼 때 닫힘)
+      const victoryModal = document.getElementById('studentRaidVictoryModal');
+      if (isStudentInRaid && data.raidId === studentRaidSessionId && (pendingRaidCapture || victoryModal?.style.display === 'flex')) {
+        if (victoryModal && victoryModal.style.display !== 'flex') victoryModal.style.display = 'flex';
+        renderStudentRaidBalls();
+        return;
+      }
+      studentClosedRaidId = data.raidId;
+      if (isStudentInRaid) adventureBase.returnSolo();
+      return;
+    }
     if (data.raidId === studentTrainingRaidId || data.raidId === studentClosedRaidId) return;
     if (isStudentInRaid && studentRaidSessionId === data.raidId && !data.finished) {
       document.getElementById('studentRaidHpText').textContent = data.curHp + ' / ' + data.maxHp + ' HP';
@@ -932,6 +959,7 @@ handleStudentIncomingData = function (data) {
       activeStudentProfile.raidWins++;
       const boss=RAID_BOSSES.find(b=>b.bossId===data.bossId);
       if(boss)playStudentPokemonVoice('축하합니다! 우리 반 학급 전원의 힘으로 전설의 보스 '+boss.name+'를 완벽히 토벌했습니다!');
+      document.getElementById('studentRaidCaptureResult').className = 'raid-capture-result';
       if (activeStudentProfile.raidQualified.includes(data.raidId) && !activeStudentProfile.raidCapturedRaids.includes(data.raidId)) {
         pendingRaidCapture = { raidId: data.raidId, bossId: data.bossId, shiny: !!data.shiny };
         document.getElementById('studentRaidCaptureResult').textContent = '전설의 보스를 물리쳤어요! 아래에서 볼을 선택해 던져 포획하세요!';

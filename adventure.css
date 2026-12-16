@@ -541,3 +541,47 @@
 .class-reward-grid input, .class-reward-grid select { min-height:38px; border-radius:8px; border:2px solid #475569; background:#020617; color:#f8fafc; font:inherit; font-size:15px; padding:4px 8px; }
 .class-pending { margin:0; padding-left:20px; color:#fde68a; font-size:13px; }
 @media(max-width:560px) { .class-manager-box { padding:12px; } .class-table th:nth-child(4), .class-table td:nth-child(4), .class-table th:nth-child(6), .class-table td:nth-child(6) { display:none; } }
+
+/* Raid boss picker inside the raid card (header had no room for it) */
+.raid-boss-pick { display:flex; flex-direction:column; gap:4px; font-size:13px; font-weight:800; color:#fbcfe8; cursor:default; }
+.raid-boss-pick .raid-boss-choice { min-height:40px; min-width:150px; font-size:16px; font-weight:800; padding:6px 10px; border:2px solid #f9a8d4; background:#3b0a2a; color:#fff; cursor:pointer; }
+
+/* Raid capture result: clear success / miss */
+.raid-capture-result.is-caught, .raid-capture-result.is-missed { display:flex; flex-direction:column; align-items:center; gap:6px; text-align:center; }
+.raid-capture-result.is-caught { border:3px solid #4ade80; background:#14361f; color:#dcfce7; }
+.raid-capture-result.is-missed { border:3px solid #94a3b8; background:#1e293b; color:#e2e8f0; }
+.raid-capture-img { width:110px; height:110px; object-fit:contain; }
+.raid-capture-result.is-caught .raid-capture-img { animation:raidCaughtPop .6s ease-out; }
+.raid-capture-result.is-missed .raid-capture-img { opacity:.55; filter:grayscale(.4); }
+.raid-capture-headline { font-size:24px; font-weight:900; }
+.raid-capture-result.is-caught .raid-capture-headline { color:#4ade80; }
+.raid-capture-result.is-missed .raid-capture-headline { color:#fca5a5; }
+@keyframes raidCaughtPop { 0% { transform:scale(.3); } 70% { transform:scale(1.15); } 100% { transform:scale(1); } }
+@media (prefers-reduced-motion: reduce) { .raid-capture-result.is-caught .raid-capture-img { animation:none; } }
+
+/* Student start screen: name first, then two side-by-side ways to start (fits one tablet screen) */
+#studentJoinBox { max-width:980px; width:100%; box-sizing:border-box; margin-top:clamp(8px,3vh,32px); padding:22px 26px; gap:12px; }
+#studentJoinBox .student-input { font-size:20px; padding:10px 12px; min-height:48px; }
+.student-join-title { margin:0; text-align:center; font-size:24px; font-weight:900; color:#38bdf8; }
+.student-join-name { display:flex; flex-direction:column; gap:6px; }
+.student-join-name label, .student-join-step { margin:0; font-size:15px; font-weight:900; color:#e2e8f0; }
+#studentJoinError:empty { display:none; }
+.student-join-paths { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr)); gap:14px; align-items:stretch; }
+.student-join-path { display:flex; flex-direction:column; gap:8px; padding:14px; border-radius:14px; box-sizing:border-box; min-width:0; }
+.student-join-path h3 { margin:0; font-size:18px; }
+.student-join-path p { margin:0; font-size:13px; line-height:1.45; }
+.join-path-room { border:2px solid #38bdf8; background:rgba(14,116,144,0.18); }
+.join-path-room h3 { color:#7dd3fc; }
+.join-path-room p { color:#cbd5e1; }
+.join-path-room label { font-size:13px; font-weight:800; color:#94a3b8; }
+.student-join-path .btn-student-primary { margin-top:auto; }
+#freeStudySection.student-join-path { border-width:2px; }
+#freeStudySection select { min-height:44px; }
+#studentJoinBox .adventure-note { margin:0; font-size:12px; text-align:center; }
+#studentJoinBox .student-join-notice { padding:10px 12px; }
+@media (max-width:560px) { #studentJoinBox { padding:16px; } .student-join-title { font-size:21px; } }
+/* The student view now scrolls inside a fixed-height column: keep its children from being squashed. */
+#viewStudentController > * { flex-shrink:0; }
+/* #viewBattle sets display:flex, which overrides .view-screen{display:none}; the invisible battle view then
+   sat on top of the stage map and swallowed clicks (raid boss picker, stage cards). Inactive screens take no input. */
+.view-screen:not(.active) { visibility:hidden; pointer-events:none; }

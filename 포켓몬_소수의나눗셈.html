@@ -1732,7 +1732,8 @@
     #viewStudentController {
       display: none;
       width: 100vw;
-      min-height: 100vh;
+      height: 100vh;
+      height: 100dvh;
       background: linear-gradient(180deg, #090d16 0%, #0f172a 100%);
       color: #ffffff;
       flex-direction: column;
@@ -1997,7 +1998,6 @@
           <button class="btn-action multiplayer-btn" onclick="openMultiplayerModal()" id="btnMultiplayer" title="학생 스마트폰/크롬북 실시간 연동">
             <span>📡</span> 실시간 학생 참여
           </button>
-          <select id="raidBossChoice" aria-label="레이드 보스 선택" class="raid-boss-choice"></select>
           <button class="btn-action raid-btn" onclick="startRaidBattle()">
             <span>⚡</span> 전설 레이드
           </button>
@@ -2125,6 +2125,7 @@
                 </div>
               </div>
               <div style="display: flex; align-items: center; gap: 14px; flex-shrink: 0; white-space: nowrap;">
+                <label class="raid-boss-pick" onclick="event.stopPropagation()">잡을 보스<select id="raidBossChoice" aria-label="레이드 보스 선택" class="raid-boss-choice"></select></label>
                 <img src="https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/150.png" style="width: 65px; height: 65px;" alt="뮤츠">
                 <img src="https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/384.png" style="width: 65px; height: 65px;" alt="레쿠쟈">
                 <button class="btn-action raid-btn" style="padding: 9px 20px; font-size: 20px;">레이드 참가</button>
@@ -2571,31 +2572,29 @@
     <p id="classroomCourseBadge" class="classroom-course-badge">선생님이 만든 방의 과목과 단원이 표시됩니다.</p>
     <!-- 1단계: 이름 입력 및 입장 -->
     <div class="student-box" id="studentJoinBox">
-      <h2 style="font-size: 26px; font-weight: 900; text-align: center; color: #38bdf8; margin: 0;">
-        ⚡ 배틀 참가하기
-      </h2>
-      <div style="font-size: 15px; color: #cbd5e1; text-align: center;">
-        선생님의 방 코드와 내 번호·이름을 입력하세요!
-      </div>
-      <div>
-        <label style="font-size: 14px; font-weight: 800; color: #94a3b8;">방 코드:</label>
-        <input type="text" id="studentJoinRoomCode" class="student-input" style="color: #facc15; font-size: 22px;" placeholder="숫자 8자리 방 코드" inputmode="numeric" autocomplete="off" maxlength="14">
-      </div>
-      <div>
-        <label style="font-size: 14px; font-weight: 800; color: #94a3b8;">내 번호와 이름:</label>
+      <h2 class="student-join-title">⚡ 포켓몬 모험 시작</h2>
+      <div class="student-join-name">
+        <label for="studentJoinName">① 내 번호와 이름</label>
         <input type="text" id="studentJoinName" maxlength="30" list="savedStudentNames" class="student-input" placeholder="예: 3번 홍길동" onkeydown="if(event.key==='Enter') joinClassroomBattle()">
       </div>
       <datalist id="savedStudentNames"></datalist>
-      <p id="studentJoinError" role="status" aria-live="polite" class="adventure-note"></p>
       <div id="savedStudentProfiles" class="saved-profiles"></div>
-      <p class="adventure-note">같은 기기·브라우저에서 같은 닉네임으로 들어오면 모험을 이어갑니다. 기록은 이 기기에 저장됩니다.</p>
+      <p id="studentJoinError" role="status" aria-live="polite" class="adventure-note"></p>
+      <p class="student-join-step">② 어떻게 시작할까요?</p>
+      <div class="student-join-paths">
+        <section class="student-join-path join-path-room">
+          <h3>🏫 선생님 방 참여</h3>
+          <p>선생님이 칠판에 띄운 방 코드를 입력하세요.</p>
+          <label for="studentJoinRoomCode">방 코드</label>
+          <input type="text" id="studentJoinRoomCode" class="student-input" style="color: #facc15;" placeholder="숫자 8자리" inputmode="numeric" autocomplete="off" maxlength="14" onkeydown="if(event.key==='Enter') joinClassroomBattle()">
+          <button class="btn-student-primary" onclick="joinClassroomBattle()">🚀 방에 참여하기</button>
+        </section>
+      </div>
+      <p class="adventure-note">같은 기기·브라우저에서 같은 이름으로 들어오면 모험을 이어갑니다. 기록은 이 기기에 저장됩니다.</p>
       <div class="student-join-notice">
         <strong>📮 꼭 알아두기</strong>
         <span>혼자 모험에서 문제를 틀린 뒤 <b>1시간 안에 상단 [📓 오답노트]에서 오답 복습</b>을 완료하지 않으면 포켓몬이 사라져요!</span>
       </div>
-      <button class="btn-student-primary" onclick="joinClassroomBattle()">
-        🚀 모험 시작하기!
-      </button>
     </div>
 
     <!-- 2단계 A: [차시별 개별 게임 모드] (기본 화면) -->
@@ -3580,7 +3579,7 @@
     let raidShiny = false;
     function renderRaidBossChoices() {
       const select=document.getElementById('raidBossChoice');
-      select.innerHTML=RAID_BOSSES.map((boss,index)=>'<option value="'+index+'">'+boss.name.split(' ')[0]+'</option><option value="'+index+'s">✨ 이로치 '+boss.name.split(' ')[0]+'</option>').join('');
+      select.innerHTML='<option value="random" selected>🎲 랜덤 (기본)</option>'+RAID_BOSSES.map((boss,index)=>'<option value="'+index+'">'+boss.name.split(' ')[0]+'</option><option value="'+index+'s">✨ 이로치 '+boss.name.split(' ')[0]+'</option>').join('');
     }
 
     /* =========================================================

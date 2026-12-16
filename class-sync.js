@@ -277,15 +277,17 @@ function renderFreeStudyJoin() {
   const saved = courses.find(course => course.id === store.courseId) || courses[0];
   const section = document.createElement('section');
   section.id = 'freeStudySection'; section.className = 'free-study-section';
-  section.innerHTML = '<h3>🌱 방 없이 혼자 학습하기</h3>' +
-    '<p>선생님이 방을 열지 않아도 괜찮아요. 과목과 단원을 고르고 번호·이름을 적은 뒤 시작하세요.</p>' +
+  section.className += ' student-join-path';
+  section.innerHTML = '<h3>🌱 혼자 학습하기</h3>' +
+    '<p>방 코드가 없어도 돼요. 과목과 단원을 고르세요.</p>' +
     '<label>과목 <select id="freeStudySubject">' + freeSubjectOptions(saved?.subject) + '</select></label>' +
     '<label>단원 <select id="freeStudyUnit">' + freeCourseOptions(saved?.subject, saved?.id) + '</select></label>' +
     '<label>학급 코드 <small>(선생님이 알려 준 경우만 · 선생님이 내 포켓몬을 보고 보상을 줄 수 있어요)</small>' +
     '<input type="text" id="freeStudyClassCode" class="student-input" maxlength="24" autocomplete="off" placeholder="예: K7M2QX9A" value="' + escapeClassroomText(urlCode || store.code || '') + '"></label>' +
     '<button type="button" class="btn-student-primary free-study-start" id="freeStudyStart">🌱 혼자 학습 시작하기</button>';
-  const primary = [...joinBox.querySelectorAll('button.btn-student-primary')].pop();
-  joinBox.insertBefore(section, primary || null);
+  const paths = joinBox.querySelector('.student-join-paths');
+  if (paths) paths.appendChild(section);
+  else { const primary = [...joinBox.querySelectorAll('button.btn-student-primary')].pop(); joinBox.insertBefore(section, primary || null); }
   document.getElementById('freeStudySubject').addEventListener('change', event => {
     document.getElementById('freeStudyUnit').innerHTML = freeCourseOptions(event.target.value, '');
   });
