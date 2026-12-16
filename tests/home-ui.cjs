@@ -15,7 +15,7 @@ const {createServer}=require('../server.cjs');
   assert.equal(await page.evaluate(()=>document.getElementById('teacherHome').scrollWidth>innerWidth),false);
   assert.equal(await page.evaluate(()=>document.querySelector('.learning-home-header').getBoundingClientRect().bottom<=document.querySelector('.learning-home-hero').getBoundingClientRect().top),true);
   await page.screenshot({path:`tmp/learning-home-${width}.png`,animations:'disabled'});
-  for(const [subject,id] of [['social','social-6-2-1'],['social','social-6-2-2'],['korean','korean-6-2-4'],['korean','korean-6-2-3'],['math','math-6-2-2'],['math','math-6-2-4'],['math','math-6-2-1'],['math','math-6-2-5'],['math','math-6-2-6']]){
+  for(const [subject,id] of [['social','social-6-2-1'],['social','social-6-2-2'],['social','social-6-2-3'],['korean','korean-6-2-4'],['korean','korean-6-2-3'],['math','math-6-2-2'],['math','math-6-2-4'],['math','math-6-2-1'],['math','math-6-2-5'],['math','math-6-2-6']]){
    await page.locator('#homeSubjectTabs button').filter({hasText:subject==='social'?'사회':subject==='korean'?'국어':'수학'}).tap();
    await page.locator('.home-course-card button').filter({hasText:''}).evaluateAll((buttons,id)=>buttons.find(b=>b.getAttribute('onclick').includes(id)).click(),id);
    assert.equal(await page.evaluate(()=>classroomCourse.id),id);
@@ -34,7 +34,7 @@ const {createServer}=require('../server.cjs');
   });
   await page.locator('#homeSubjectTabs button').filter({hasText:'사회'}).tap();
   assert.equal(await page.locator('.home-course-card').count(),8);
-  assert.equal(await page.locator('#homeResultsCount').textContent(),'37개 단원');
+  assert.equal(await page.locator('#homeResultsCount').textContent(),'38개 단원');
   await page.getByRole('button',{name:'다음 →',exact:true}).tap();
   assert.equal(await page.locator('#homePagination span').textContent(),'2 / 5');
   await page.locator('#homeGradeFilter').selectOption('5');
@@ -52,6 +52,6 @@ const {createServer}=require('../server.cjs');
   await page.getByRole('button',{name:'현재 수업 화면으로 →',exact:true}).tap();assert.equal(await page.locator('#stage').isVisible(),true);
   await page.goto(base+'/student.html');await page.waitForURL('**/index.html?role=student');assert.equal(await page.locator('#teacherHome').isVisible(),false);
   assert.equal(await page.locator('#studentJoinBox').isVisible(),true);assert.deepEqual(errors,[]);
-  console.log(`PASS ${width}x${height}: neutral subject home, all 9 course rooms, return/resume, reload, student entry, no clipping`);await page.close();
+  console.log(`PASS ${width}x${height}: neutral subject home, all 10 course rooms, return/resume, reload, student entry, no clipping`);await page.close();
  }}finally{await browser.close();server.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

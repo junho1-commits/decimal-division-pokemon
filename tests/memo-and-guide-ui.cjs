@@ -112,6 +112,7 @@ const {createServer}=require('../server.cjs');
         currentSoloQuiz={id:'ui-penalty-q1',stem:'테스트 오답 문제',choices:['가','나','다','라'],correct:0,explanation:'테스트 해설'};
         renderStudentSoloGame();
         chooseStudentSoloOption(1);
+        soloReadUnlockAt=0;
         sendStudentSoloAnswer();
       });
       assert.match(await page.locator('#studentSoloFeedback').textContent(),/1시간/);

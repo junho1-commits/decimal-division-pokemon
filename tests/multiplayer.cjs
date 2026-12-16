@@ -254,7 +254,7 @@ function fillGuided(c,target,quizName,wrong=false) {
 function completeSolo(c) {
  if(c.run('currentSoloQuiz.kind==="guided"'))fillGuided(c,'studentSoloOptions','currentSoloQuiz');
  else c.run('chooseStudentSoloOption(currentSoloQuiz.correct)');
- c.run('sendStudentSoloAnswer();sendStudentSoloAnswer()');
+ c.run('soloReadUnlockAt=0;sendStudentSoloAnswer();sendStudentSoloAnswer()');
 }
 const quizTab=context(join,new Map());quizTab.run('loadStudentProfile("퀴즈학생"); renderStudentSoloGame()');
 for(let i=0;i<3;i++)completeSolo(quizTab);
@@ -274,7 +274,7 @@ assert.equal(quizTab.run('activeStudentProfile.raidBalls.great'),2,'6th consecut
 assert.equal(quizTab.run('activeStudentProfile.raidBalls.ultra'),1,'5th consecutive answer awards a raid-only Ultra Ball');
 const oldQuiz=quizTab.run('currentSoloQuiz.id');
 if(quizTab.run('currentSoloQuiz.kind==="guided"'))fillGuided(quizTab,'studentSoloOptions','currentSoloQuiz',true);else quizTab.run('chooseStudentSoloOption((currentSoloQuiz.correct+1)%4)');
-quizTab.run('sendStudentSoloAnswer();sendStudentSoloAnswer()');
+quizTab.run('soloReadUnlockAt=0;sendStudentSoloAnswer();soloWrongUnlockAt=0;sendStudentSoloAnswer()');
 assert.notEqual(quizTab.run('currentSoloQuiz.id'),oldQuiz,'wrong answers lead to a new problem');
 assert.equal(quizTab.run('captureCount(19)'),3,'wrong answers keep the collection');
 assert.equal(quizTab.run('activeStudentProfile.soloStreak'),0,'wrong solo answer resets streak while keeping earned raid balls');
@@ -584,6 +584,35 @@ assert.ok(social2Host.run('RAID_BOSSES[gameState.currentRaidBossIndex].phases.ev
 const social2A=social2Students[0];social2A.run('chooseStudentRaidOption('+social2Host.run('RAID_BOSSES[gameState.currentRaidBossIndex].phases[0].correct')+');sendStudentRaidAnswer()');flush();
 assert.equal(social2A.run('myStudentXP'),100);
 console.log('PASS: Social Studies 6-2 Unit 2 room creation, joins, solo quizzes, 60 questions, and raid battle verified');
+
+const social3Host=context('https://school.example/index.html?broker=1');
+social3Host.run('initMultiplayerSystem()');flush();
+social3Host.el('classroomUnit').value='social-6-2-3';social3Host.run('createSubjectRoom()');flush();
+const social3Code=social3Host.run('hostRoomCode');assert.match(social3Code,/^2[0-9]{7}$/);
+assert.equal(social3Host.run('classroomCourse.id'),'social-6-2-3');
+assert.equal(social3Host.run('classroomCourse.sections.reduce((n,s)=>n+s.quizzes.length,0)'),60);
+const social3Students=[];
+for(let i=0;i<5;i++){
+ const student=context('https://school.example/index.html?role=student');
+ student.run('initMultiplayerSystem()');student.el('studentJoinRoomCode').value=social3Code;student.el('studentJoinName').value='사회3학생'+i;
+ student.run('joinClassroomBattle()');social3Students.push(student);
+}
+flush();assert.equal(social3Host.run('connectedStudents.size'),5);
+for(const student of social3Students){
+ assert.equal(student.run('studentReady'),true);assert.equal(student.run('classroomCourse.id'),'social-6-2-3');
+ assert.match(student.run('currentSoloQuiz.id'),/^social-6-2-3-/);
+ assert.ok(student.el('classroomCourseBadge').textContent.includes('사회'));
+ student.run("soloQuizQueue={}");
+ for(let section=1;section<=6;section++){
+  const ids=student.run('JSON.stringify(Array.from({length:10},()=>nextSoloQuiz('+section+').id))');
+  assert.equal(new Set(JSON.parse(ids)).size,10);
+ }
+}
+social3Host.run('startRaidBattle()');flush();
+assert.ok(social3Host.run('RAID_BOSSES[gameState.currentRaidBossIndex].phases.every(p=>p.id.startsWith("social-6-2-3-"))'));
+const social3A=social3Students[0];social3A.run('chooseStudentRaidOption('+social3Host.run('RAID_BOSSES[gameState.currentRaidBossIndex].phases[0].correct')+');sendStudentRaidAnswer()');flush();
+assert.equal(social3A.run('myStudentXP'),100);
+console.log('PASS: Social Studies 6-2 Unit 3 room creation, joins, solo quizzes, 60 questions, and raid battle verified');
 
 const korean3Host=context('https://school.example/index.html?broker=1');
 korean3Host.run('initMultiplayerSystem()');flush();

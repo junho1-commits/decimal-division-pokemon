@@ -50,8 +50,9 @@ function recordSoloLearning(quiz,correct,choice){
  const targetCourseId=learningReviewMode&&quiz._reviewCourseId?quiz._reviewCourseId:classroomCourse.id;
  const mode=learningReviewMode?'review':'solo';
  const record=makeLearningRecord(quiz,selected,correct,mode,eventId,learningElapsed('solo'),myStudentName);
+ const lockMs=Math.min(15000,Math.max(0,Number(quiz?._readLockMs)||0));
  rememberLearningOutcome(quiz,correct,eventId,targetCourseId,mode);
- p.learningPending.push({room:hostRoomCode,record});p.learningPending=p.learningPending.slice(-1000);saveStudentProfile();flushLearningPending();
+ p.learningPending.push({room:hostRoomCode,record:{...record,lockMs}});p.learningPending=p.learningPending.slice(-1000);saveStudentProfile();flushLearningPending();
 }
 function flushLearningPending(){
  if(!studentReady||!mqttStudentClient?.isConnected())return;
@@ -63,7 +64,10 @@ handleHostIncomingMessage=function(data){
   const student=connectedStudents.get(data.studentId),r=data.record;
   if(!student||!r||r.courseId!==classroomCourse.id||!['solo','review'].includes(r.mode)||typeof r.correct!=='boolean'||typeof r.eventId!=='string'||r.eventId.length>160||typeof r.questionId!=='string'||typeof r.stem!=='string')return;
   const clean={eventId:r.eventId,...learningIdentity(student.name),courseId:classroomCourse.id,subject:classroomCourse.subject,course:classroomCourse.title,questionId:r.questionId.slice(0,100),section:String(r.section||'').slice(0,80),stem:r.stem.slice(0,1500),choice:String(r.choice||'').slice(0,500),correct:r.correct,mode:r.mode,elapsedMs:Math.min(86400000,Math.max(0,Number(r.elapsedMs)||0)),at:typeof r.at==='string'&&!Number.isNaN(Date.parse(r.at))?r.at:new Date().toISOString()};
-  appendLearningRecord(clean);sendClassroomMessage(mqttHostClient,'to_student/'+data.studentId,{type:'LEARNING_ACK',eventId:r.eventId});return;
+  const appended=appendLearningRecord(clean);
+  sendClassroomMessage(mqttHostClient,'to_student/'+data.studentId,{type:'LEARNING_ACK',eventId:r.eventId});
+  if(appended && typeof onHostLearningEvent==='function') onHostLearningEvent(data.studentId,clean,Math.min(15000,Math.max(0,Number(r.lockMs)||0)));
+  return;
  }
  learningHostIncoming(data);
 };
@@ -140,6 +144,7 @@ function startLearningReviewFromModal(index=0){
  if(isStudentReviewRaidActive())return;
  const list=reviewableWrongList();
  if(!list.length)return;
+ if(typeof clearSoloLockState==='function')clearSoloLockState();
  learningReviewMode=true;
  learningReviewIndex=Math.max(0,Number(index)||0);
  currentSoloQuiz=null;
@@ -148,6 +153,7 @@ function startLearningReviewFromModal(index=0){
  renderStudentSoloGame();
 }
 function exitLearningReview(){
+ if(typeof clearSoloLockState==='function')clearSoloLockState();
  learningReviewMode=false;
  learningReviewIndex=0;
  currentSoloQuiz=null;
@@ -260,6 +266,7 @@ function updateLearningReviewStatus(){
 function toggleLearningReview(){
  const count=reviewableWrongList().length;
  if(!learningReviewMode&&!count){const st=document.getElementById('studentReviewStatus');if(st)st.textContent='이 단원에 복습할 오답이 없습니다.';return;}
+ if(typeof clearSoloLockState==='function')clearSoloLockState();
  learningReviewMode=!learningReviewMode;learningReviewIndex=0;currentSoloQuiz=null;soloCaptureBusy=false;renderStudentSoloGame();
 }
 const learningApplyCourse=applyClassroomCourse;

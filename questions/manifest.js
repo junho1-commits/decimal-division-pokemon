@@ -3,6 +3,7 @@
   const files=[
     'social-6-2-1.js',
     'social-6-2-2.js',
+    'social-6-2-3.js',
     'korean-6-2-4.js',
     'korean-6-2-3.js',
     'math-6-2-4.js',

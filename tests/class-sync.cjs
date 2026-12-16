@@ -54,7 +54,7 @@ async function attach(page){
     assert.equal(await student.evaluate(()=>freeStudyMode),true);
     assert.equal(await student.evaluate(()=>document.getElementById('studentJoinBox').style.display),'none');
     // Answer a question with no teacher room.
-    await student.evaluate(()=>{chooseStudentSoloOption(0);sendStudentSoloAnswer();});
+    await student.evaluate(()=>{chooseStudentSoloOption(0);soloReadUnlockAt=0;sendStudentSoloAnswer();});
     assert.equal(await student.evaluate(()=>activeStudentProfile.freeStats.total),1,'solo answers work and are counted without a room');
     // Switching unit inside the free study bar.
     const otherUnit=await student.evaluate(()=>{const c=readCourses().find(x=>x.id!==classroomCourse.id&&x.subject===classroomCourse.subject)||readCourses().find(x=>x.id!==classroomCourse.id);changeFreeStudyCourse(c.id);return c.id;});

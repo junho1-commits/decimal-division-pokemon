@@ -512,8 +512,9 @@
 .class-sync-toast { position:fixed; left:50%; bottom:20px; transform:translateX(-50%); z-index:2000; max-width:min(92vw,520px); padding:12px 16px; border-radius:14px; border:2px solid #facc15; background:#1e293b; color:#fef08a; font-weight:800; font-size:15px; line-height:1.5; text-align:center; box-shadow:0 8px 30px rgba(0,0,0,0.5); }
 .class-manager-overlay { position:fixed; inset:0; z-index:1500; display:grid; place-items:center; padding:12px; background:rgba(2,6,23,0.82); }
 .class-manager-overlay[hidden] { display:none; }
-.class-manager-box { width:min(100%,980px); max-height:calc(100dvh - 24px); overflow:auto; box-sizing:border-box; padding:18px; border-radius:18px; border:2px solid #38bdf8; background:#0f172a; color:#e2e8f0; }
-.class-manager-head { display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:10px; }
+.class-manager-box { display:flex; flex-direction:column; width:min(100%,980px); max-height:calc(100dvh - 24px); overflow:hidden; box-sizing:border-box; padding:18px; border-radius:18px; border:2px solid #38bdf8; background:#0f172a; color:#e2e8f0; }
+.class-manager-head { flex:0 0 auto; display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:10px; }
+.class-manager-body { flex:1 1 auto; min-height:0; overflow-y:auto; overflow-x:hidden; overscroll-behavior:contain; padding-right:2px; }
 .class-manager-head h2 { margin:0; font-size:22px; color:#7dd3fc; }
 .class-code-row { display:flex; flex-wrap:wrap; gap:8px; align-items:flex-end; }
 .class-code-row label { display:flex; flex-direction:column; gap:4px; font-size:13px; font-weight:800; color:#94a3b8; }
@@ -637,3 +638,45 @@ button.student-chip.room-student-chip span { font-size:11px; padding:1px 6px; bo
 .room-bulk-gift summary { cursor:pointer; font-size:14px; font-weight:800; color:#fde68a; }
 .room-bulk-gift .class-reward-grid { margin-top:10px; }
 @media(max-width:560px) { .room-manage-btn { font-size:12px; padding:4px 8px; } .class-reward-grid { grid-template-columns:1fr; } .class-reward-grid>button { width:100%; } }
+
+/* 찍기 방지 · 교사 화면 큰 경고 배너 · 포켓몬 검색/스크롤 보호 (2026-12) */
+#studentSoloSubmit.is-locked { opacity:.82; cursor:not-allowed; background:linear-gradient(135deg,#334155,#1e293b) !important; color:#fde68a !important; border:2px solid #64748b; box-shadow:none; }
+.class-reward-field { display:flex; flex-direction:column; gap:4px; min-width:0; }
+.class-reward-field>span { font-size:13px; font-weight:800; color:#94a3b8; }
+.class-poke-picker { display:flex; flex-direction:column; gap:6px; min-width:0; }
+.class-poke-search, .class-poke-picker select { width:100%; max-width:100%; box-sizing:border-box; min-height:38px; border-radius:8px; border:2px solid #475569; background:#020617; color:#f8fafc; font:inherit; font-size:14px; padding:4px 8px; }
+.class-poke-search:focus, .class-poke-picker select:focus { border-color:#38bdf8; outline:none; }
+.class-poke-preview { display:flex; align-items:center; gap:8px; min-height:42px; padding:4px 8px; border-radius:10px; border:1px solid #334155; background:#0b1324; }
+.class-poke-preview img { width:40px; height:40px; object-fit:contain; flex-shrink:0; }
+.class-poke-preview strong { display:block; font-size:13.5px; color:#f8fafc; }
+.class-poke-preview small { display:block; font-size:11.5px; color:#94a3b8; }
+.guessing-badge { display:inline-block; margin-left:4px; padding:2px 7px; border-radius:999px; border:1px solid #f87171; background:#7f1d1d; color:#fef2f2; font-size:11px; font-weight:900; vertical-align:middle; white-space:nowrap; }
+.class-table tr.is-suspect-row { background:rgba(127,29,29,0.28); }
+.class-mobile-health { display:none; color:#fca5a5; font-size:11px; margin-top:2px; }
+@media(max-width:560px) { .class-mobile-health { display:block; } }
+.class-health-box { display:flex; flex-direction:column; gap:3px; margin:8px 0 12px; padding:10px 12px; border-radius:12px; border:1.5px solid #334155; background:#111c33; font-size:13.5px; line-height:1.45; }
+.class-health-box strong { color:#7dd3fc; }
+.class-health-box.is-suspect { border-color:#f87171; background:linear-gradient(135deg,rgba(127,29,29,0.75),rgba(69,10,10,0.85)); color:#fef2f2; }
+.class-health-box.is-suspect strong { color:#fde047; font-size:15px; }
+.class-health-box.is-suspect small { color:#fecaca; font-size:12px; }
+button.student-chip.room-student-chip.is-suspect { border-color:#f87171; background:rgba(127,29,29,0.85); color:#fef2f2; }
+button.student-chip.room-student-chip .room-chip-suspect { background:#b91c1c; color:#fef08a; font-weight:900; }
+.teacher-guessing-alert[hidden] { display:none; }
+.teacher-guessing-alert { position:fixed; top:14px; left:50%; transform:translateX(-50%); z-index:1800; width:min(94vw,760px); max-height:min(72vh,500px); overflow-y:auto; box-sizing:border-box; padding:16px 18px; border-radius:18px; border:3px solid #facc15; background:linear-gradient(135deg,#7f1d1d,#450a0a); color:#fff; box-shadow:0 16px 44px rgba(0,0,0,0.65),0 0 0 4px rgba(248,113,113,0.35); animation:guessingAlertPulse 1.4s ease-in-out infinite alternate; }
+@keyframes guessingAlertPulse { 0% { box-shadow:0 16px 44px rgba(0,0,0,0.65),0 0 0 3px rgba(250,204,21,0.35); } 100% { box-shadow:0 18px 48px rgba(0,0,0,0.75),0 0 0 8px rgba(248,113,113,0.55); } }
+.tga-head { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; margin-bottom:10px; }
+.tga-title { display:flex; flex-direction:column; gap:3px; min-width:0; }
+.tga-title strong { font-size:21px; font-weight:900; color:#fde047; line-height:1.25; }
+.tga-title span { font-size:13.5px; color:#fecaca; font-weight:700; }
+.tga-close-all { flex:0 0 auto; min-height:36px; padding:6px 12px; border-radius:10px; border:1.5px solid #fecaca; background:rgba(15,23,42,0.55); color:#fff; font:inherit; font-size:13px; font-weight:800; cursor:pointer; }
+.tga-list { display:flex; flex-direction:column; gap:8px; }
+.tga-item { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; padding:10px 12px; border-radius:12px; border:1.5px solid rgba(250,204,21,0.6); background:rgba(15,23,42,0.72); }
+.tga-info { display:flex; flex-direction:column; gap:2px; min-width:0; flex:1 1 240px; }
+.tga-info strong { font-size:19px; font-weight:900; color:#fef08a; word-break:keep-all; }
+.tga-info small { font-size:13px; color:#fed7aa; font-weight:700; word-break:keep-all; }
+.tga-actions { display:flex; gap:8px; flex-wrap:wrap; }
+.tga-manage { min-height:38px; padding:7px 14px; border-radius:10px; border:2px solid #facc15; background:#b45309; color:#fff; font:inherit; font-size:14px; font-weight:900; cursor:pointer; }
+.tga-manage:hover { background:#d97706; }
+.tga-ack { min-height:38px; padding:7px 12px; border-radius:10px; border:1px solid #94a3b8; background:#1e293b; color:#e2e8f0; font:inherit; font-size:13px; font-weight:800; cursor:pointer; }
+@media (prefers-reduced-motion: reduce) { .teacher-guessing-alert { animation:none; } }
+@media(max-width:560px) { .teacher-guessing-alert { padding:12px; top:8px; } .tga-title strong { font-size:18px; } .tga-info strong { font-size:17px; } .tga-actions { width:100%; } .tga-manage, .tga-ack { flex:1 1 0; } }
