@@ -125,8 +125,11 @@
 .student-dex-questions small { color:#a5b4fc; }
 .student-dex-empty { grid-column:1/-1; text-align:center; color:#cbd5e1; }
 .typecast-credit[hidden] { display:none; }
-.typecast-credit { position:fixed; z-index:999; right:8px; bottom:8px; max-width:min(75vw,580px); border:1px solid #64748b; border-radius:8px; padding:4px 8px; background:#0f172add; color:#cbd5e1; font-size:10px; line-height:1.4; }
-.typecast-credit a { color:#7dd3fc; }
+.typecast-credit { position:fixed; z-index:999; right:8px; bottom:4px; max-width:min(75vw,560px); border:1px solid rgba(100,116,139,0.45); border-radius:8px; padding:3px 9px; background:rgba(11,15,25,0.78); color:#cbd5e1; font-size:10px; line-height:1.35; pointer-events:none; }
+.typecast-credit a { color:#7dd3fc; pointer-events:auto; }
+#viewStudentController { padding-bottom:44px; }
+.learning-home-main { padding-bottom:54px; }
+@media(max-width:679px) { .typecast-credit { left:8px; right:8px; bottom:2px; max-width:none; text-align:center; font-size:9.5px; padding:2px 6px; } #viewStudentController { padding-bottom:46px; } }
 .raid-capture-result { border:1px solid #facc15; border-radius:12px; padding:12px; background:#3b2c18; color:#fef08a; font-weight:800; line-height:1.5; }
 .reason-options { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
 .reason-option { min-height:76px; border:2px solid #415675; background:#15263d; color:#eef6ff; border-radius:14px; padding:12px 14px; text-align:left; font:inherit; font-size:16px; line-height:1.45; cursor:pointer; touch-action:manipulation; }
@@ -135,9 +138,9 @@
 .reason-option:disabled { cursor:default; opacity:.75; }
 .reason-option.correct { border-color:#4ade80; background:#174632; }
 .reason-option.incorrect { border-color:#f87171; background:#4b2733; }
-.raid-answer-entry { display:flex; align-items:center; gap:14px; border:2px solid #facc15; border-radius:14px; background:#302818; padding:10px 14px; color:#fef3c7; font-size:17px; font-weight:900; }
+.raid-answer-entry { display:flex; align-items:center; justify-content:space-between; gap:10px; border:1px solid #475569; border-radius:10px; background:rgba(15,23,42,0.75); padding:6px 12px; color:#cbd5e1; font-size:13px; font-weight:800; }
 .raid-answer-entry span { flex:1; }
-#studentRaidAnswerInput { width:156px; min-height:48px; border:2px solid #facc15; border-radius:10px; background:#0f172a; color:#fff; text-align:center; font:inherit; font-size:22px; outline:none; }
+#studentRaidAnswerInput { width:96px; min-height:36px; border:1.5px solid #facc15; border-radius:8px; background:#0f172a; color:#fff; text-align:center; font:inherit; font-size:16px; outline:none; }
 #studentRaidAnswerInput:focus-visible { box-shadow:0 0 0 3px #facc1566; }
 #studentRaidAnswerInput:disabled { opacity:.65; }
 .training-progress { color:#fde68a; font-size:14px; font-weight:800; text-align:center; }
@@ -190,8 +193,7 @@
   .student-answer-panel { padding-left:0; border-left:0; }
   .student-context .partner-grid { max-height:140px; grid-template-columns:repeat(3,minmax(0,1fr)); }
   .reason-options { grid-template-columns:1fr; }
-  .raid-answer-entry { flex-wrap:wrap; }
-  #studentRaidAnswerInput { width:100%; }
+  .raid-answer-entry { flex-wrap:nowrap; }
   .student-context .student-poke-card img { width:128px; height:128px; }
   #studentRaidBox .student-poke-card img { width:108px; height:108px; }
   #studentRaidBox .partner-battle-body>img { width:116px; height:116px; }
@@ -256,7 +258,7 @@
 .student-guide-button { border:2px solid #fbbf24; border-radius:12px; padding:8px 12px; background:#3b2416; color:#fef3c7; font:inherit; font-weight:900; cursor:pointer; }
 .student-guide-button:hover { background:#59361f; }
 .student-app-header { flex-wrap:wrap; }
-@media(max-width:679px) { .student-app-header>div:first-child { flex:1; } #studentConnStatus { text-align:right; } .student-guide-button,.student-review-button,.student-memo-button,.student-dex-open { flex:1 1 calc(50% - 6px); min-width:0; font-size:12px; padding:7px 8px; } }
+@media(max-width:679px) { .student-app-header { gap:8px; margin-bottom:8px; padding-bottom:8px; } .student-app-header>div:first-child { flex:1; } #studentConnStatus { text-align:right; } .student-guide-button,.student-review-button,.student-memo-button,.student-dex-open { flex:1 1 calc(50% - 6px); min-width:0; font-size:12px; padding:7px 6px; text-align:center; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; } }
 .student-memo-overlay[hidden] { display:none; }
 .student-memo-overlay { position:fixed; inset:0; z-index:1100; display:grid; place-items:center; padding:12px; background:#020617e8; }
 .student-memo-dialog { width:min(980px,100%); height:min(780px,calc(100dvh - 24px)); min-height:340px; display:flex; flex-direction:column; gap:10px; padding:14px; border:2px solid #38bdf8; border-radius:18px; background:#101e34; box-shadow:0 20px 60px #000b; }
@@ -561,14 +563,14 @@
 @media (prefers-reduced-motion: reduce) { .raid-capture-result.is-caught .raid-capture-img { animation:none; } }
 
 /* Student start screen: name first, then two side-by-side ways to start (fits one tablet screen) */
-#studentJoinBox { max-width:980px; width:100%; box-sizing:border-box; margin-top:clamp(8px,3vh,32px); padding:22px 26px; gap:12px; }
-#studentJoinBox .student-input { font-size:20px; padding:10px 12px; min-height:48px; }
-.student-join-title { margin:0; text-align:center; font-size:24px; font-weight:900; color:#38bdf8; }
+#studentJoinBox { max-width:980px; width:100%; box-sizing:border-box; margin-top:clamp(4px,1.2vh,14px); padding:16px 22px; gap:9px; }
+#studentJoinBox .student-input { font-size:18px; padding:8px 12px; min-height:42px; }
+.student-join-title { margin:0; text-align:center; font-size:21px; font-weight:900; color:#38bdf8; }
 .student-join-name { display:flex; flex-direction:column; gap:6px; }
 .student-join-name label, .student-join-step { margin:0; font-size:15px; font-weight:900; color:#e2e8f0; }
 #studentJoinError:empty { display:none; }
 .student-join-paths { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr)); gap:14px; align-items:stretch; }
-.student-join-path { display:flex; flex-direction:column; gap:8px; padding:14px; border-radius:14px; box-sizing:border-box; min-width:0; }
+.student-join-path { display:flex; flex-direction:column; gap:6px; padding:12px; border-radius:14px; box-sizing:border-box; min-width:0; }
 .student-join-path h3 { margin:0; font-size:18px; }
 .student-join-path p { margin:0; font-size:13px; line-height:1.45; }
 .join-path-room { border:2px solid #38bdf8; background:rgba(14,116,144,0.18); }
@@ -577,9 +579,9 @@
 .join-path-room label { font-size:13px; font-weight:800; color:#94a3b8; }
 .student-join-path .btn-student-primary { margin-top:auto; }
 #freeStudySection.student-join-path { border-width:2px; }
-#freeStudySection select { min-height:44px; }
+#freeStudySection select { min-height:38px; }
 #studentJoinBox .adventure-note { margin:0; font-size:12px; text-align:center; }
-#studentJoinBox .student-join-notice { padding:10px 12px; }
+#studentJoinBox .student-join-notice { padding:8px 12px; font-size:12.5px; }
 @media (max-width:560px) { #studentJoinBox { padding:16px; } .student-join-title { font-size:21px; } }
 /* The student view now scrolls inside a fixed-height column: keep its children from being squashed. */
 #viewStudentController > * { flex-shrink:0; }
@@ -680,3 +682,43 @@ button.student-chip.room-student-chip .room-chip-suspect { background:#b91c1c; c
 .tga-ack { min-height:38px; padding:7px 12px; border-radius:10px; border:1px solid #94a3b8; background:#1e293b; color:#e2e8f0; font:inherit; font-size:13px; font-weight:800; cursor:pointer; }
 @media (prefers-reduced-motion: reduce) { .teacher-guessing-alert { animation:none; } }
 @media(max-width:560px) { .teacher-guessing-alert { padding:12px; top:8px; } .tga-title strong { font-size:18px; } .tga-info strong { font-size:17px; } .tga-actions { width:100%; } .tga-manage, .tga-ack { flex:1 1 0; } }
+
+/* Design audit polish (2026-12-19): teacher header/footer overflow, modal close buttons, teacher quiz balance, duplicate dex count */
+#viewport > header { gap:8px; height:auto; min-height:56px; padding-bottom:8px; }
+#viewport > header .brand-group { gap:10px; min-width:0; flex:1 1 auto; }
+#viewport > header .logo-badge { padding:4px 11px; font-size:17px; gap:6px; }
+#viewport > header .logo-badge img { width:20px; height:20px; }
+#viewport > header .unit-indicator { min-width:0; flex:1 1 auto; overflow:hidden; }
+#viewport > header .unit-indicator .title { font-size:17px; min-width:0; }
+#viewport > header .unit-indicator .title span { font-size:17px; display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+#viewport > header .unit-indicator .subtitle { display:none; }
+#viewport > header .trainer-stats { gap:6px; }
+#viewport > header .stat-pill { padding:4px 9px; font-size:13.5px; gap:5px; }
+#viewport > header .stat-pill .icon { font-size:15px; }
+#viewport > header .stat-pill .val { font-size:15px; }
+#viewport > header .top-actions { gap:5px; flex-shrink:0; }
+#viewport > header .top-actions .btn-action { padding:6px 10px; font-size:13.5px; gap:4px; border-radius:10px; }
+#viewport > header .top-actions .btn-action.pokedex-btn,
+#viewport > header .top-actions .btn-action.raid-btn { font-size:14px; }
+
+#viewport > footer { gap:10px; }
+#viewport > footer .footer-left { flex:1 1 auto; min-width:0; overflow:hidden; }
+#viewport > footer .footer-left > span { flex-shrink:0; font-size:13px !important; }
+#viewport > footer .stage-quick-pills { flex:1 1 auto; min-width:0; overflow-x:auto; scrollbar-width:none; padding:2px 0; }
+#viewport > footer .stage-quick-pills::-webkit-scrollbar { display:none; }
+#viewport > footer .quick-pill { font-size:13px; padding:4px 9px; max-width:190px; overflow:hidden; text-overflow:ellipsis; flex-shrink:0; }
+#viewport > footer .footer-right { flex-shrink:0; }
+
+.student-review-heading .adventure-button,
+.student-dex-heading .adventure-button,
+.student-guide-header .adventure-button,
+.student-evolution-head .adventure-button,
+.class-manager-head .adventure-button { white-space:nowrap; flex-shrink:0; }
+
+#viewBattle .quiz-card:has(.teacher-reason-choice) { flex:1 1 auto; display:flex; flex-direction:column; justify-content:center; gap:14px; }
+#viewBattle .quiz-card:has(.teacher-reason-choice) .quiz-question { font-size:26px; line-height:1.45; }
+#viewBattle .quiz-card:has(.teacher-reason-choice) #quizFormulaBox { display:flex; flex-direction:column; gap:10px; padding:16px; }
+#viewBattle .teacher-reason-choice { padding:13px 16px; margin:0; font-size:20px; line-height:1.4; border-radius:12px; border-width:1.5px; }
+#viewBattle .teacher-check-choice { margin-top:6px; padding:13px; font-size:20px; border-radius:12px; }
+
+#studentSoloBox #studentMyCaught { display:none; }

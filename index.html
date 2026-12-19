@@ -1921,7 +1921,7 @@
   <script src="vendor/paho-mqtt-1.1.0.min.js"></script>
   <script src="vendor/qrcode-1.0.0.min.js"></script>
   <script src="assets/voice/manifest.js?v=20261216-evolution"></script>
-  <link rel="stylesheet" href="adventure.css?v=20261216-antiguess">
+  <link rel="stylesheet" href="adventure.css?v=20261219-design">
 </head>
 <body>
 
@@ -2124,11 +2124,13 @@
                   <div class="desc" style="color: #fdf2f8;">학급의 모든 지혜를 모아 전설의 포켓몬 체력을 깎고 포획하세요!</div>
                 </div>
               </div>
-              <div style="display: flex; align-items: center; gap: 14px; flex-shrink: 0; white-space: nowrap;">
-                <label class="raid-boss-pick" onclick="event.stopPropagation()">잡을 보스<select id="raidBossChoice" aria-label="레이드 보스 선택" class="raid-boss-choice"></select></label>
-                <img src="https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/150.png" style="width: 65px; height: 65px;" alt="뮤츠">
-                <img src="https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/384.png" style="width: 65px; height: 65px;" alt="레쿠쟈">
-                <button class="btn-action raid-btn" style="padding: 9px 20px; font-size: 20px;">레이드 참가</button>
+              <div style="display: flex; align-items: center; gap: 16px; flex-shrink: 0; white-space: nowrap;">
+                <img src="https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/150.png" style="width: 70px; height: 70px;" alt="뮤츠">
+                <img src="https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/384.png" style="width: 70px; height: 70px;" alt="레쿠쟈">
+                <div style="display: flex; flex-direction: column; gap: 6px; align-items: stretch; min-width: 190px;">
+                  <label class="raid-boss-pick" onclick="event.stopPropagation()">잡을 보스<select id="raidBossChoice" aria-label="레이드 보스 선택" class="raid-boss-choice"></select></label>
+                  <button class="btn-action raid-btn" style="padding: 8px 18px; font-size: 18px; justify-content: center;">레이드 참가</button>
+                </div>
               </div>
             </div>
           </div>
@@ -6024,7 +6026,7 @@
 
       if (data.type === "JOIN_ACK") {
         lastTeacherAck = Date.now();
-        setStudentConnection("● 선생님 확인 완료 🟢", true);
+        setStudentConnection("● 선생님 확인 완료", true);
         document.getElementById("studentWelcomeName").textContent = "🎒 " + myStudentName;
         document.getElementById("studentRaidPlayerName").textContent = "🎒 " + myStudentName;
         if (document.getElementById("studentJoinBox").style.display !== "none") {
@@ -6297,7 +6299,7 @@
   <script src="classroom-adventure.js?v=20261216-antiguess"></script>
   <script src="questions/manifest.js?v=20261216-social3-polish"></script><script src="questions/load.js?v=20261216-social3-polish"></script>
   <script src="course-library.js?v=20261002-courses"></script>
-  <script src="classroom-courses.js?v=20261205-stagetabs"></script>
+  <script src="classroom-courses.js?v=20261219-design"></script>
   <script src="learning-records.js?v=20261216-antiguess"></script>
   <script src="class-sync.js?v=20261216-antiguess"></script>
   <script src="student-evolution.js?v=20261216-evolution"></script>

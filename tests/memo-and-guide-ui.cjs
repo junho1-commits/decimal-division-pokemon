@@ -122,6 +122,12 @@ const {createServer}=require('../server.cjs');
 
       await page.locator('#studentReviewButton').click();
       assert.equal(await page.locator('#studentReviewModal').isVisible(),true,'separate wrong-answer notebook modal opens from header tab');
+      if(width<=390){
+        const closeBox=await page.locator('#studentReviewModal [aria-label="오답노트 닫기"]').boundingBox();
+        assert.ok(closeBox && closeBox.height<=48,'mobile review modal close button stays single-line: '+JSON.stringify(closeBox));
+        const hdrBoxes=await page.evaluate(()=>['.student-guide-button','#studentReviewButton','.student-memo-button','.student-dex-open'].map(s=>document.querySelector(s).getBoundingClientRect()));
+        assert.ok(Math.abs(hdrBoxes[0].y-hdrBoxes[1].y)<4 && Math.abs(hdrBoxes[2].y-hdrBoxes[3].y)<4,'mobile header buttons form 2x2 grid: '+JSON.stringify(hdrBoxes.map(b=>b.y)));
+      }
       const modalText=await page.locator('#studentReviewList').textContent();
       assert.match(modalText,/테스트 오답 문제/);
       assert.match(modalText,/남음/);
@@ -210,9 +216,30 @@ const {createServer}=require('../server.cjs');
     await teacher.route('**/*',route=>route.request().url().startsWith(base)?route.continue():route.abort());
     await teacher.goto(base+'/index.html?hostIp=127.0.0.1',{waitUntil:'domcontentloaded'});
     await teacher.evaluate(()=>{
+      applyClassroomCourse(readCourses().find(c=>c.id==='math-6-2-6'));
       showTeacherWorkspace();
       enterStage(1);
     });
+    const teacherLayout=await teacher.evaluate(()=>{
+      const vp=document.getElementById('viewport').getBoundingClientRect();
+      const hdr=document.querySelector('#viewport > header');
+      const ftr=document.querySelector('#viewport > footer');
+      const actions=[...document.querySelectorAll('#viewport > header .top-actions .btn-action')].map(b=>({text:b.textContent.trim(),right:b.getBoundingClientRect().right}));
+      const roomBtn=document.getElementById('roomManagerOpen').getBoundingClientRect();
+      return {
+        vpRight:vp.right,
+        hdrOverflow:hdr.scrollWidth-hdr.clientWidth,
+        ftrOverflow:ftr.scrollWidth-ftr.clientWidth,
+        actions,
+        roomRight:roomBtn.right,
+        titleText:document.getElementById('teacherCourseTitle').textContent
+      };
+    });
+    assert.ok(teacherLayout.hdrOverflow<=2,'teacher header fits without horizontal clipping: '+JSON.stringify(teacherLayout));
+    assert.ok(teacherLayout.ftrOverflow<=2,'teacher footer fits without horizontal clipping: '+JSON.stringify(teacherLayout));
+    assert.ok(teacherLayout.roomRight<=teacherLayout.vpRight+1,'room manager button stays inside viewport: '+JSON.stringify(teacherLayout));
+    for(const a of teacherLayout.actions) assert.ok(a.right<=teacherLayout.vpRight+1,'header action fits inside viewport: '+JSON.stringify(a)+' vpRight='+teacherLayout.vpRight);
+    assert.match(teacherLayout.titleText,/원기둥/);
     assert.equal(await teacher.locator('#ballSelectorWrap').isVisible(),false,'legacy normal-stage ball selector stays hidden');
     assert.equal(await teacher.locator('.shortcut-badge').count(),0,'shortcut badge removed from teacher footer');
     assert.equal(await teacher.locator('#viewport').textContent().then(t=>/단축키:|키보드 1~4번|Enter로 확인/.test(t)),false,'no shortcut guide text in teacher viewport');

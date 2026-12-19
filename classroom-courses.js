@@ -16,6 +16,8 @@ function applyClassroomCourse(course){
     stage.concept=classroomCourse.nativeMath?mathStageLabels[index].concept:classroomCourse.subject+' · '+section.title;
   });
   document.title='포켓몬 학습 모험 · '+classroomCourse.subject;
+  const titleEl=document.getElementById('teacherCourseTitle');
+  if(titleEl)titleEl.textContent=classroomCourse.subject+' · '+classroomCourse.title;
   renderStagePreviews();
 }
 nextSoloQuiz=function(stageId){
